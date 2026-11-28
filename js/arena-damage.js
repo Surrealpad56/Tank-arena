@@ -296,23 +296,27 @@ const Dmg = (function () {
       burst(ctx, p, 22 + Math.round(cal * 0.7), 2.5 + cal * 0.03, d, 0.85, 0);
       ctx.notes.push("Explosion interne");
     } else if (kind === "aphe") {
-      const armed = info.baseArmor >= Math.max(8, cal * 0.14);
+      /* Amorce basse (APHE/APCBC) : explosion interne, pas de sortie sans détonation. */
+      const armMm = Math.max(3, cal * 0.04);
+      const shellArm = (shell.fuzeArmMm != null) ? +shell.fuzeArmMm : armMm;
+      const armed = info.baseArmor >= shellArm || res.outcome === "overmatch";
       let E = res.outcome === "overmatch" ? pen * 0.3 + cal * 0.15 : Math.max(0, pen - eff) + cal * 0.15;
       if (!armed) {
         const w = walkSolid(ctx, entry, d, E, tEnv); ctx.segs.push({ a: entry, b: add(entry, d, Math.min(w.t, tEnv)), k: "path" });
         endPt = add(entry, d, Math.min(w.t, tEnv)); ctx.notes.push("Fusée non armée : obus plein"); burst(ctx, entry, 3 + Math.round(cal * 0.05), 1.6, d, 0, 0.45);
       } else {
-        const delay = 0.45 + 0.4 * clamp(ratio, 0.6, 2);          // distance de fonctionnement de la fusée (m)
-        const w = walkSolid(ctx, entry, d, E, Math.min(delay, tEnv + 0.2));
-        const stopT = Math.min(w.t, delay);
-        ctx.segs.push({ a: entry, b: add(entry, d, Math.min(stopT, tEnv)), k: "path" });
-        if (!ctx.detonated && delay > tEnv && w.E > 0) {
-          ctx.notes.push("Obus ressorti avant l'explosion"); endPt = add(entry, d, tEnv);
-          const exit = add(entry, d, tEnv + 0.05); ctx.exit = exit;
-        } else {
-          const p = add(entry, d, Math.min(stopT, tEnv)); endPt = p; ctx.burstAt = p;
+        const delay = 0.12 + 0.12 * clamp(ratio, 0.6, 2);
+        const maxPath = Math.max(0.08, tEnv - 0.04);
+        const fuseT = Math.min(delay, maxPath);
+        const w = walkSolid(ctx, entry, d, E, fuseT + 0.05);
+        const stopT = Math.min(w.t, fuseT);
+        ctx.segs.push({ a: entry, b: add(entry, d, stopT), k: "path" });
+        if (!ctx.detonated) {
+          const p = add(entry, d, stopT); endPt = p; ctx.burstAt = p;
           burst(ctx, p, 16 + Math.round(cal * 0.5), 2.2 + cal * 0.025, d, 0.6, 0);
-          ctx.notes.push("Explosion interne");
+          ctx.notes.push(stopT < delay - 0.02 ? "Explosion interne (retard limité par la coque)" : "Explosion interne");
+        } else {
+          endPt = add(entry, d, stopT);
         }
       }
       burst(ctx, entry, 3, 1.2, d, 0, 0.5);
