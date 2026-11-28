@@ -378,9 +378,25 @@ function endMatch(win, reason) {
   const acc = battleStats.shotsFired > 0 ? Math.round(battleStats.shotsHit / battleStats.shotsFired * 100) + " %" : "—";
   const mm = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
   const canNext = true;
-  HUD.showEnd({
+  const show = () => HUD.showEnd({
     win, title: win ? "Victoire" : "Défaite", sub: reason || "", xp: res.xp, xpNote: res.note,
     stats: [["Éliminations", battleStats.kills], ["Dégâts infligés", Math.round(battleStats.damageDealt).toLocaleString("fr-FR")], ["Précision", acc], ["Destructions subies", battleStats.deaths], ["Score", teamScore.A + " – " + teamScore.B], ["Durée", mm(Rules.time)]],
     again: canNext ? "Rejouer" : "Retour au QG", onAgain: canNext ? () => location.reload() : () => location.href = "lobby.html"
   });
+  try {
+    if (typeof Cam !== "undefined" && Cam.startEndCinematic) {
+      const hudEl = document.getElementById("hud");
+      if (hudEl) hudEl.classList.add("cine-end");
+      const isDM = ARENA_CFG.mode === "deathmatch";
+      const shot = (typeof LastKillShot !== "undefined") ? LastKillShot : null;
+      const useShell = isDM && shot && shot.from && shot.to;
+      Cam.startEndCinematic(win, {
+        mode: useShell ? "shell" : "orbit",
+        shot: useShell ? shot : null,
+        onDone: () => { if (hudEl) hudEl.classList.remove("cine-end"); show(); }
+      });
+      return;
+    }
+  } catch (e) { console.warn("[fin] cinématique :", e); }
+  show();
 }

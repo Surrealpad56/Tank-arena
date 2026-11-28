@@ -397,34 +397,46 @@ const Dmg = (function () {
 
   /* ───── Réparation (appui unique sur R à l'arrêt) ─────
      Temps par module (secondes). Le total = somme des modules endommagés. */
-  D.REPAIR_SEC = { trackL: 4, trackR: 4, trans: 5, engine: 6, breech: 5, ring: 4, _default: 4 };
+  D.REPAIR_SEC = { trackL: 4, trackR: 4, trans: 5, engine: 6, breech: 5, ring: 4, battery: 4, stabilizer: 4, vision: 3, _default: 4 };
+  D.isFieldRepairable = function (m) {
+    if (!m) return false;
+    if (m.kind === "crew" || m.kind === "ammo") return false;
+    return true;
+  };
   D.listDamaged = function (tank) {
     const jobs = [];
     if (tank.modules && !tank.modules.trackLeft) jobs.push({ id: "trackL", label: "Chenille G", sec: D.REPAIR_SEC.trackL });
     if (tank.modules && !tank.modules.trackRight) jobs.push({ id: "trackR", label: "Chenille D", sec: D.REPAIR_SEC.trackR });
     const I = tank.int;
-    if (I && I.byId) {
-      for (const id of ["trans", "engine", "breech", "ring"]) {
-        const m = I.byId[id];
-        if (m && m.hp < 1) jobs.push({ id, label: m.label, sec: D.REPAIR_SEC[id] || D.REPAIR_SEC._default });
+    if (I && I.mods) {
+      for (const m of I.mods) {
+        if (!D.isFieldRepairable(m)) continue;
+        if (m.hp < 0.999) jobs.push({ id: m.id, label: m.label || m.id, sec: D.REPAIR_SEC[m.id] || D.REPAIR_SEC._default });
       }
     }
     return jobs;
   };
+  D.listUnrepairableDamage = function (tank) {
+    const I = tank.int; if (!I || !I.mods) return [];
+    return I.mods.filter(m => !D.isFieldRepairable(m) && m.hp < 0.999).map(m => m.label || m.id);
+  };
   D.finishRepairItem = function (tank, job) {
-    if (job.id === "trackL") tank.modules.trackLeft = true;
-    else if (job.id === "trackR") tank.modules.trackRight = true;
+    if (job.id === "trackL") { tank.modules.trackLeft = true; if (tank.view && tank.view.setTrackBroken) tank.view.setTrackBroken(!tank.modules.trackLeft, !tank.modules.trackRight); }
+    else if (job.id === "trackR") { tank.modules.trackRight = true; if (tank.view && tank.view.setTrackBroken) tank.view.setTrackBroken(!tank.modules.trackLeft, !tank.modules.trackRight); }
     else if (tank.int && tank.int.byId[job.id]) {
       tank.int.byId[job.id].hp = 1;
       D.sync(tank);
     }
   };
-  /* Ancienne API (un pas partiel) — conservée si un autre appel en a besoin. */
   D.repairStep = function (tank) {
     const jobs = D.listDamaged(tank);
-    if (!jobs.length) return null;
-    D.finishRepairItem(tank, jobs[0]);
-    return jobs[0].label + " réparé";
+    if (jobs.length) {
+      D.finishRepairItem(tank, jobs[0]);
+      return { ok: true, msg: jobs[0].label + " réparé", left: jobs.length - 1 };
+    }
+    const bad = D.listUnrepairableDamage(tank);
+    if (bad.length) return { ok: false, msg: bad[0] + " hors de combat — non réparable sur le terrain" };
+    return { ok: false, msg: "Rien à réparer" };
   };
 
   /* ───── Traceurs 3D (trajectoire interne + éclats) ───── */

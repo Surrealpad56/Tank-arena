@@ -115,7 +115,7 @@ function frame(now) {
   // vues
   for (const it of items) if (it instanceof Tank) {
     it.syncView(a, fdt);
-    if (it !== localTank) it.view.setVisible(it.teamId === localTank.teamId || (it.spotLevel || 0) >= 2 || it.destroyed);
+    if (it !== localTank) it.view.setVisible(true);  // modèles 3D toujours visibles
     if (live) it.fxUpdate(dt);
   }
   Cam.update(dt, S.camera);

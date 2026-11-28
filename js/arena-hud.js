@@ -12,7 +12,7 @@ const HUD = (function () {
   let el = {}, markerPool = [], cpts = null;
 
   const KEYS = [
-    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Rapport −/+", "Q · E"], ["Frein", "Espace"],
+    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Frein", "Espace"],
     ["Orienter canon et caméra", "Souris"], ["Tirer", "Clic gauche"], ["Mode visée (lunette)", "Clic droit · V"], ["Distance de caméra", "Molette"],
     ["Obus 1 / obus 2", "1 · 2"], ["Repérage actif", "T"], ["Réparer (à l'arrêt)", "R (appui)"], ["Carte agrandie", "M"],
     ["Pause / commandes", "Échap · H"], ...(ARENA_CFG.mode === "test" ? [["Réinitialiser l'essai", "K"]] : []), ["Verrouiller la souris", "Clic dans le jeu"]
@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "dmg-out", "dmg-out-val", "foe", "foe-cv", "foe-name", "foe-crew", "repair-mark", "rm-time", "rm-mod", "rm-fill", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "spd", "gear", "rpm", "dmg-out", "dmg-out-val", "foe", "foe-cv", "foe-name", "foe-crew", "repair-mark", "rm-time", "rm-mod", "rm-fill", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -453,7 +453,7 @@ const HUD = (function () {
 
   /* Zones opaques du HUD : on évite que les étiquettes de chars se posent dessus.
      Les rectangles sont mis en cache (coût de getBoundingClientRect non négligeable par image). */
-  const BLOCKERS = ["score", "veh", "dmg", "rep", "feed", "dmg-out", "foe"];
+  const BLOCKERS = ["score", "veh", "dmg", "feed", "dmg-out", "foe"];
   let blockRects = [], blockT = 0;
   function refreshBlockers() {
     blockRects = BLOCKERS.map(id => el[id]).filter(Boolean).map(e => {
@@ -477,6 +477,28 @@ const HUD = (function () {
     // Score
     { const mb = localTank && localTank.teamId === "B"; el["sc-a"].textContent = mb ? teamScore.B : teamScore.A; el["sc-b"].textContent = mb ? teamScore.A : teamScore.B; }
     el["sc-mode"].textContent = rules.modeLabel(); el["sc-obj"].textContent = rules.objectiveText();
+    // Vitesse / rapport / régime (t/min)
+    {
+      const kmh = Math.abs(t.speed || 0) * 12;
+      if (el.spd) el.spd.textContent = String(Math.round(kmh));
+      if (el.gear) {
+        const g = t.gear | 0;
+        el.gear.textContent = g === 0 ? "N" : (g > 0 ? "A" + g : "R" + Math.abs(g));
+      }
+      if (el.rpm) {
+        const maxKmh = (t._tankModules && t._tankModules.speed) || 40;
+        const load = Math.min(1, kmh / Math.max(8, maxKmh));
+        const g = Math.abs(t.gear | 0) || 1;
+        const engOk = t.modules && t.modules.engine && (t.engineHealth == null || t.engineHealth > 0);
+        let rpm = 0;
+        if (engOk && !t.destroyed) {
+          if (Math.abs(t.speed) < 0.02 && (t.gear | 0) === 0) rpm = 550;
+          else rpm = 650 + load * (900 + g * 180) + (t._driven ? 200 : 0);
+          if (t.engineHealth != null) rpm *= 0.55 + 0.45 * Math.max(0, Math.min(1, t.engineHealth / 100));
+        }
+        el.rpm.textContent = String(Math.round(rpm / 10) * 10);
+      }
+    }
     // Munitions
     const am = selectedAmmos;
     [0, 1].forEach(i => {
