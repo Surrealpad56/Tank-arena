@@ -133,31 +133,77 @@
     return g;
   }
 
-  /* Train de roulement : chenille (boucle), galets, barbotin, garde-boue, jupe */
+  /* Train de roulement : chenille, galets individuels (taille/position), barbotin, idler, porteurs. */
   function tracksObj(P, mats, partPaint) {
     const g = new THREE.Group(), len = P.len || 5.5, h = P.h || 1, w = P.w || 0.5, R = h / 2, th = Math.min(0.09, R * 0.3);
     const stadium = (L, r) => { const s = new THREE.Path(); const a = L / 2 - r; s.moveTo(-a, -r); s.lineTo(a, -r); s.absarc(a, 0, r, -Math.PI / 2, Math.PI / 2, false); s.lineTo(-a, r); s.absarc(-a, 0, r, Math.PI / 2, Math.PI * 1.5, false); return s; };
     const belt = new THREE.Shape(stadium(len, R).getPoints(14)); belt.holes.push(new THREE.Path(stadium(len - 2 * th, R - th).getPoints(14)));
     const bg = cached("belt|" + len + "|" + h + "|" + w, () => { const e = new THREE.ExtrudeGeometry(belt, { depth: w, bevelEnabled: false, curveSegments: 14 }); e.translate(0, 0, -w / 2); return e; });
     g.add(mesh(bg, mats.track));
-    const n = Math.max(3, P.nw || 6), wr = P.wr || R * 0.72, a = len / 2 - R, wm = mats.wheel, cap = mats.cap;
+    const a = len / 2 - R, wm = mats.wheel, cap = mats.cap;
     const wheel = (x, y, r, ww) => {
-      const h = new THREE.Group(); h.position.set(x, y, 0); h.userData = { spin: 1, r };
-      h.add(mesh(geoCyl({ seg: 18 }), wm, [r * 2, ww, r * 2], [0, 0, 0], [Math.PI / 2, 0, 0]));
-      h.add(mesh(geoCyl({ seg: 10 }), cap, [r * 0.8, ww + 0.04, r * 0.8], [0, 0, 0], [Math.PI / 2, 0, 0]));
-      if (r > 0.12) for (let i = 0; i < 3; i++) h.add(mesh(geoBox({}), cap, [r * 1.7, r * 0.13, ww + 0.07], [0, 0, 0], [0, 0, i * Math.PI / 3]));
-      return h;
+      const hg = new THREE.Group(); hg.position.set(x, y, 0); hg.userData = { spin: 1, r };
+      const rr = Math.max(0.03, r);
+      hg.add(mesh(geoCyl({ seg: 18 }), wm, [rr * 2, ww, rr * 2], [0, 0, 0], [Math.PI / 2, 0, 0]));
+      hg.add(mesh(geoCyl({ seg: 10 }), cap, [rr * 0.8, ww + 0.04, rr * 0.8], [0, 0, 0], [Math.PI / 2, 0, 0]));
+      if (rr > 0.12) for (let i = 0; i < 3; i++) hg.add(mesh(geoBox({}), cap, [rr * 1.7, rr * 0.13, ww + 0.07], [0, 0, 0], [0, 0, i * Math.PI / 3]));
+      return hg;
     };
-    const roadY = -R + th + wr;
-    const x0 = -a + (len * 0.02), x1 = a - len * 0.02;
-    for (let i = 0; i < n; i++) g.add(wheel(x0 + (x1 - x0) * (n === 1 ? 0.5 : i / (n - 1)), roadY, wr, w * 0.78));
-    g.add(wheel(-a, 0, R - th, w * 0.78));            // barbotin / poulie
-    g.add(wheel(a, 0, R - th, w * 0.78));
-    for (let i = 0; i < 3; i++) g.add(wheel(-a * 0.5 + i * a * 0.5, R - th - 0.07, 0.07, w * 0.5));   // galets porteurs
+    /* Galets de route : liste explicite {x,y,r} ou génération régulière (nw, wr). */
+    let road = Array.isArray(P.road) && P.road.length ? P.road : null;
+    if (!road) {
+      const n = Math.max(2, Math.round(P.nw || 6)), wr = P.wr || R * 0.72;
+      const roadY = -R + th + wr, x0 = -a + len * 0.02, x1 = a - len * 0.02;
+      road = [];
+      for (let i = 0; i < n; i++) road.push({ x: x0 + (x1 - x0) * (n === 1 ? 0.5 : i / (n - 1)), y: roadY, r: wr });
+    }
+    for (const rw of road) g.add(wheel(+rw.x || 0, rw.y != null ? +rw.y : (-R + th + (+rw.r || 0.2)), +rw.r || 0.2, w * 0.78));
+    /* Barbotin / poulie de tension (rayons indépendants). */
+    const sprocketR = P.sprocketR != null ? +P.sprocketR : (R - th);
+    const idlerR = P.idlerR != null ? +P.idlerR : (R - th);
+    const sprocketX = P.sprocketX != null ? +P.sprocketX : -a;
+    const idlerX = P.idlerX != null ? +P.idlerX : a;
+    g.add(wheel(sprocketX, P.sprocketY != null ? +P.sprocketY : 0, sprocketR, w * 0.78));
+    g.add(wheel(idlerX, P.idlerY != null ? +P.idlerY : 0, idlerR, w * 0.78));
+    /* Galets porteurs (returners). */
+    let ret = Array.isArray(P.returners) ? P.returners : null;
+    if (!ret) {
+      ret = [];
+      for (let i = 0; i < 3; i++) ret.push({ x: -a * 0.5 + i * a * 0.5, y: R - th - 0.07, r: 0.07 });
+    }
+    for (const rw of ret) g.add(wheel(+rw.x || 0, rw.y != null ? +rw.y : (R - th - 0.07), +rw.r || 0.07, w * 0.5));
     if (P.fender) g.add(mesh(geoBox({}), mats.paint, [len + 0.36, 0.05, w + 0.16], [0.05, R + 0.1, 0]));
     if (P.skirt) g.add(mesh(geoBox({ taper: [1, 1] }), mats.paint, [len * 0.82, h * 0.66, 0.035], [len * 0.02, R * 0.12, w / 2 + 0.07]));
     return g;
   }
+  /* Génère une liste de galets réguliers ou style Tiger (entrelacés). */
+  TD.makeRoadWheels = function (len, h, mode, n, wr) {
+    const R = h / 2, th = Math.min(0.09, R * 0.3), a = len / 2 - R;
+    const x0 = -a + len * 0.02, x1 = a - len * 0.02;
+    n = Math.max(2, Math.round(n || 6));
+    wr = wr || R * 0.72;
+    const road = [];
+    if (mode === "tiger") {
+      /* Style Tiger : grands galets se chevauchant, rangées légèrement décalées en Y. */
+      const big = wr * 1.15, small = wr * 0.95;
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0.5 : i / (n - 1);
+        const x = x0 + (x1 - x0) * t;
+        const odd = i % 2;
+        const r = odd ? small : big;
+        const y = -R + th + r + (odd ? 0.02 : 0);
+        road.push({ x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, r: Math.round(r * 1000) / 1000 });
+      }
+    } else {
+      const roadY = -R + th + wr;
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0.5 : i / (n - 1);
+        const x = x0 + (x1 - x0) * t;
+        road.push({ x: Math.round(x * 1000) / 1000, y: Math.round(roadY * 1000) / 1000, r: Math.round(wr * 1000) / 1000 });
+      }
+    }
+    return road;
+  };
 
   /* Construit l'objet 3D d'une pièce (hors transformation globale) */
   function partObject(part, mats, partMat) {

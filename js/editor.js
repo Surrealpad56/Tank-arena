@@ -230,17 +230,7 @@
   }
 
   /* ───────────── Panneau gauche ───────────── */
-  function defaultArmorFromBase(base) {
-    const m = (base && typeof TANK_MODULES !== "undefined" && TANK_MODULES[base]) ? TANK_MODULES[base].armor : null;
-    if (m) return JSON.parse(JSON.stringify(m));
-    return {
-      hullFront: { thickness: 50, angle: 30 }, hullSide: { thickness: 30, angle: 0 }, hullRear: { thickness: 25, angle: 10 },
-      hullRoof: { thickness: 15, angle: 0 },
-      turretFront: { thickness: 50, angle: 10 }, turretSide: { thickness: 30, angle: 0 }, turretRear: { thickness: 25, angle: 0 },
-      turretRoof: { thickness: 15, angle: 0 }
-    };
-  }
-  const TABS = [["parts", "Pièces"], ["add", "Ajouter"], ["lib", "Détails"], ["armor", "Blindage"], ["tank", "Char"]];
+  const TABS = [["parts", "Pièces"], ["add", "Ajouter"], ["lib", "Détails"], ["tank", "Char"]];
   function renderTabs() { $("#tabs").innerHTML = TABS.map(([id, l]) => `<button class="${S.tab === id ? "on" : ""}" data-a="tab" data-v="${id}">${l}</button>`).join(""); }
   function renderLeft() {
     renderTabs(); const el = $("#lbody"), d = S.design;
@@ -257,69 +247,6 @@
     } else if (S.tab === "lib") {
       const sec = (g, t) => `<h4>${t}</h4>` + TD.LIB.filter(x => x.g === g).map(x => `<div class="lib"><span>${x.n}</span><button class="btn sm" data-a="lib" data-v="${x.id}">Ajouter</button></div>`).join("");
       el.innerHTML = sec("turret", "Tourelle") + sec("hull", "Caisse") + `<div class="muted">Chaque détail est placé automatiquement d'après les dimensions du char, puis reste modifiable comme n'importe quelle pièce.</div>`;
-    } else if (S.tab === "armor") {
-      if (!d.armor) d.armor = defaultArmorFromBase(d.base);
-      const FACES = [
-        ["hullFront", "Coque avant"], ["hullSide", "Coque flanc"], ["hullRear", "Coque arrière"],
-        ["hullRoof", "Toit caisse"], ["turretFront", "Tourelle avant"], ["turretSide", "Tourelle flanc"],
-        ["turretRear", "Tourelle arrière"], ["turretRoof", "Toit tourelle"]
-      ];
-      const face = S.armorFace || "hullFront";
-      S.armorFace = face;
-      const def = d.armor[face] || (d.armor[face] = { thickness: 40, angle: 0 });
-      const hasPlates = Array.isArray(def.plates) && def.plates.length;
-      let html = `<h4>Blindage par plaque</h4>
-        <div class="muted" style="margin-bottom:8px">Plusieurs plaques par face : épaisseur, angle, zone (u latéral, v hauteur, 0→1).</div>
-        <label class="f">Face<select id="armor-face" style="width:100%;background:var(--raised);color:var(--text);border:1px solid var(--line-strong);padding:5px">
-          ${FACES.map(([k, l]) => `<option value="${k}" ${k === face ? "selected" : ""}>${l}</option>`).join("")}
-        </select></label>
-        <div style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn sm" data-a="armor-simple">Mode simple</button>
-          <button class="btn sm primary" data-a="armor-multi">Multi-plaques</button>
-          <button class="btn sm" data-a="armor-add-plate">+ Plaque</button>
-        </div>`;
-      if (!hasPlates) {
-        html += `<div style="padding:8px;margin-bottom:8px;border:1px solid var(--line)">
-          <label class="f">Épaisseur (mm)<input type="number" data-armor="thick" value="${def.thickness || 40}" min="1" max="400" step="1"></label>
-          <label class="f">Angle (°)<input type="number" data-armor="angle" value="${def.angle || 0}" min="0" max="80" step="1"></label>
-        </div>`;
-      } else {
-        def.plates.forEach((pl, i) => {
-          html += `<div style="padding:8px;margin-bottom:8px;border:1px solid var(--line)">
-            <div style="display:flex;justify-content:space-between"><b>${esc(pl.name || ("Plaque " + (i + 1)))}</b>
-              <button class="btn sm" data-a="armor-del-plate" data-v="${i}">×</button></div>
-            <label class="f">Nom<input data-armor-pl="${i}" data-f="name" value="${esc(pl.name || "")}"></label>
-            <label class="f">Épaisseur (mm)<input type="number" data-armor-pl="${i}" data-f="thickness" value="${pl.thickness || 40}" min="1" max="400"></label>
-            <label class="f">Angle (°)<input type="number" data-armor-pl="${i}" data-f="angle" value="${pl.angle || 0}" min="0" max="80"></label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-              <label class="f">u0<input type="number" data-armor-pl="${i}" data-f="u0" value="${pl.u0 != null ? pl.u0 : 0}" min="0" max="1" step="0.05"></label>
-              <label class="f">u1<input type="number" data-armor-pl="${i}" data-f="u1" value="${pl.u1 != null ? pl.u1 : 1}" min="0" max="1" step="0.05"></label>
-              <label class="f">v0<input type="number" data-armor-pl="${i}" data-f="v0" value="${pl.v0 != null ? pl.v0 : 0}" min="0" max="1" step="0.05"></label>
-              <label class="f">v1<input type="number" data-armor-pl="${i}" data-f="v1" value="${pl.v1 != null ? pl.v1 : 1}" min="0" max="1" step="0.05"></label>
-            </div>
-          </div>`;
-        });
-      }
-      html += `<div class="muted" style="font-size:12px">« Utiliser en jeu » enregistre le blindage sur le gabarit (localStorage).</div>`;
-      el.innerHTML = html;
-      const af = $("#armor-face");
-      if (af) af.onchange = () => { S.armorFace = af.value; renderLeft(); };
-      el.querySelectorAll("[data-armor]").forEach(inp => {
-        inp.onchange = () => {
-          const def2 = d.armor[S.armorFace] || (d.armor[S.armorFace] = {});
-          if (inp.dataset.armor === "thick") def2.thickness = +inp.value;
-          if (inp.dataset.armor === "angle") def2.angle = +inp.value;
-          delete def2.plates; touch(true);
-        };
-      });
-      el.querySelectorAll("[data-armor-pl]").forEach(inp => {
-        inp.onchange = () => {
-          const i = +inp.dataset.armorPl, f = inp.dataset.f;
-          const pl = d.armor[S.armorFace].plates[i];
-          pl[f] = (f === "name") ? inp.value : +inp.value;
-          touch(true);
-        };
-      });
     } else {
       const p = profileOf(d.base);
       const pa = d.paint || (d.paint = {}); if (pa.wear === undefined) { pa.wear = 0.35; pa.mud = 0.3; pa.dust = 0.2; pa.rust = 0.08; }
@@ -360,7 +287,35 @@
     if (p.type === "sphere") h += fchk("Demi-sphère (dôme)", "params.half");
     if (p.type === "wedge") h += fsel("Pente vers", "params.dir", [[1, "l'avant (haut devant)"], [-1, "l'arrière (haut derrière)"]], true);
     if (p.type === "prism") h += fnum("Rétrécir le haut", "params.topW", 0.01, 0.3, 1.2) + fnum("Rétrécir l'avant", "params.frontW", 0.01, 0.3, 1.2) + `<div class="muted" style="margin:6px 0 3px">Profil de côté (avant à droite) · glisser un point · double-clic : ajouter · Maj+clic : supprimer</div><canvas id="prof" width="296" height="130"></canvas>${fsel("Profil prêt à l'emploi", "_prof", [["", "— choisir —"], ...Object.keys(TD.PROFILES).map(k => [k, { classic: "Classique", sloped: "Profilé (glacis long)", boxy: "Cubique (lourd)", modern: "Moderne" }[k]])])}`;
-    if (p.type === "tracks") h += fnum("Longueur", "params.len", 0.05, 1) + fnum("Hauteur", "params.h", 0.05, 0.3) + fnum("Largeur", "params.w", 0.01, 0.15) + fnum("Rayon galets", "params.wr", 0.01, 0.1) + fnum("Nb galets", "params.nw", 1, 2, 14) + fchk("Garde-boue", "params.fender") + fchk("Jupe latérale", "params.skirt") + `<div class="muted">Toujours symétrique. Position Z = écart au centre.</div>`;
+    if (p.type === "tracks") {
+      const P = p.params || {};
+      if (!Array.isArray(P.road)) P.road = null;
+      h += fnum("Longueur", "params.len", 0.05, 1) + fnum("Hauteur", "params.h", 0.05, 0.3) + fnum("Largeur", "params.w", 0.01, 0.15);
+      h += fnum("Rayon défaut", "params.wr", 0.01, 0.1) + fnum("Nb (gén.)", "params.nw", 1, 2, 16);
+      h += fnum("Barbotin R", "params.sprocketR", 0.01, 0.05) + fnum("Poulie R", "params.idlerR", 0.01, 0.05);
+      h += fchk("Garde-boue", "params.fender") + fchk("Jupe latérale", "params.skirt");
+      h += `<div class="btnrow" style="margin-top:8px;flex-wrap:wrap;gap:4px">
+        <button class="btn sm" data-a="tracks-gen" data-v="even">Générer alignés</button>
+        <button class="btn sm primary" data-a="tracks-gen" data-v="tiger">Style Tiger</button>
+        <button class="btn sm" data-a="tracks-add">+ Galet</button>
+        <button class="btn sm" data-a="tracks-clear">Liste auto</button>
+      </div>`;
+      if (Array.isArray(P.road) && P.road.length) {
+        h += `<h4 style="margin-top:10px">Galets individuels (${P.road.length})</h4>
+          <div class="muted" style="margin-bottom:6px">x le long de la chenille, y hauteur, r rayon (m). Tailles et positions libres.</div>`;
+        P.road.forEach((rw, i) => {
+          h += `<div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:4px;align-items:end;margin-bottom:4px;padding:4px;border:1px solid var(--line)">
+            <label class="f">x<input type="number" data-road="${i}" data-f="x" step="0.01" value="${fmt(rw.x)}"></label>
+            <label class="f">y<input type="number" data-road="${i}" data-f="y" step="0.01" value="${fmt(rw.y)}"></label>
+            <label class="f">r<input type="number" data-road="${i}" data-f="r" step="0.01" min="0.03" value="${fmt(rw.r)}"></label>
+            <button class="btn sm" data-a="tracks-del" data-v="${i}" title="Supprimer">×</button>
+          </div>`;
+        });
+      } else {
+        h += `<div class="muted" style="margin-top:8px">Mode auto : galets alignés (nw × wr). Utilise « Style Tiger » pour des galets de tailles alternées non strictement alignés.</div>`;
+      }
+      h += `<div class="muted" style="margin-top:6px">Toujours symétrique (Z = écart au centre).</div>`;
+    }
     if (p.type === "gun") h += fnum("Longueur", "params.len", 0.05, 0.5) + fnum("Rayon", "params.r", 0.005, 0.02) + fnum("Effilement", "params.taper", 0.01, 0.4, 1.2) + fsel("Frein de bouche", "params.brake", [["none", "Aucun"], ["muzzle", "Embout simple"], ["single", "Simple chambre"], ["double", "Double chambre"], ["tbrake", "En T (Patton)"], ["slotted", "À fentes"]]) + fchk("Évacuateur de fumées", "params.evac") + fchk("Manchon thermique", "params.sleeve");
     h += `<h4>Matière</h4>`;
     if (p.type !== "tracks") h += fchk("Peinture du char", "paint", true);
@@ -371,6 +326,16 @@
     h += `<div class="btnrow"><button class="btn sm" data-a="dup" data-id="${p.id}">Dupliquer</button><button class="btn sm" data-a="zero" data-id="${p.id}">Centrer Z</button><button class="btn sm" data-a="rot0" data-id="${p.id}">Rotation 0</button><button class="btn sm danger" data-a="del" data-id="${p.id}">Supprimer</button></div>`;
     el.innerHTML = h;
     if (p.type === "prism") { drawProf(); profEvents(); }
+    if (p.type === "tracks") {
+      el.querySelectorAll("[data-road]").forEach(inp => {
+        inp.onchange = () => {
+          const i = +inp.dataset.road, f = inp.dataset.f;
+          if (!p.params.road) return;
+          p.params.road[i][f] = +inp.value;
+          touch(true); needRebuild = true;
+        };
+      });
+    }
   }
 
   /* éditeur de profil (polygone vu de côté) */
@@ -414,41 +379,30 @@
 
   /* ───────────── Actions ───────────── */
   const A = {
-    "armor-simple": () => {
-      const f = S.armorFace || "hullFront", d = S.design;
-      if (!d.armor) d.armor = defaultArmorFromBase(d.base);
-      const cur = d.armor[f] || {};
-      const th = (cur.plates && cur.plates[0] && cur.plates[0].thickness) || cur.thickness || 40;
-      const an = (cur.plates && cur.plates[0] && cur.plates[0].angle) || cur.angle || 0;
-      d.armor[f] = { thickness: th, angle: an }; touch(true); renderLeft();
+    "tracks-gen": d => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      const P = p.params, mode = d.v === "tiger" ? "tiger" : "even";
+      P.road = TD.makeRoadWheels(P.len || 5.5, P.h || 1, mode, P.nw || 8, P.wr);
+      if (mode === "tiger") { P.nw = P.road.length; }
+      touch(true); needRebuild = true; renderRight();
     },
-    "armor-multi": () => {
-      const f = S.armorFace || "hullFront", d = S.design;
-      if (!d.armor) d.armor = defaultArmorFromBase(d.base);
-      const cur = d.armor[f] || { thickness: 40, angle: 0 };
-      if (Array.isArray(cur.plates) && cur.plates.length) return;
-      d.armor[f] = { plates: [
-        { name: "Plaque haute", thickness: cur.thickness || 50, angle: cur.angle || 0, u0: 0, u1: 1, v0: 0.5, v1: 1 },
-        { name: "Plaque basse", thickness: Math.round((cur.thickness || 50) * 0.85), angle: cur.angle || 0, u0: 0, u1: 1, v0: 0, v1: 0.5 }
-      ]}; touch(true); renderLeft();
+    "tracks-add": () => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      const P = p.params;
+      if (!Array.isArray(P.road)) P.road = TD.makeRoadWheels(P.len || 5.5, P.h || 1, "even", P.nw || 6, P.wr);
+      const last = P.road[P.road.length - 1] || { x: 0, y: 0, r: P.wr || 0.25 };
+      P.road.push({ x: last.x + 0.35, y: last.y, r: last.r });
+      touch(true); needRebuild = true; renderRight();
     },
-    "armor-add-plate": () => {
-      const f = S.armorFace || "hullFront", d = S.design;
-      if (!d.armor) d.armor = defaultArmorFromBase(d.base);
-      let cur = d.armor[f];
-      if (!cur || !Array.isArray(cur.plates)) {
-        d.armor[f] = { plates: [{ name: "Plaque", thickness: (cur && cur.thickness) || 40, angle: (cur && cur.angle) || 0, u0: 0, u1: 1, v0: 0, v1: 1 }] };
-      } else {
-        cur.plates.push({ name: "Nouvelle", thickness: 40, angle: 0, u0: 0, u1: 1, v0: 0, v1: 1 });
-      }
-      touch(true); renderLeft();
+    "tracks-del": d => {
+      const p = selPart(); if (!p || p.type !== "tracks" || !p.params.road) return;
+      p.params.road.splice(+d.v, 1);
+      if (!p.params.road.length) p.params.road = null;
+      touch(true); needRebuild = true; renderRight();
     },
-    "armor-del-plate": d => {
-      const f = S.armorFace || "hullFront", ar = S.design.armor && S.design.armor[f];
-      if (!ar || !ar.plates) return;
-      ar.plates.splice(+d.v, 1);
-      if (!ar.plates.length) S.design.armor[f] = { thickness: 40, angle: 0 };
-      touch(true); renderLeft();
+    "tracks-clear": () => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      p.params.road = null; touch(true); needRebuild = true; renderRight();
     },
     tab: d => { S.tab = d.v; renderLeft(); }, sel: d => select(d.id), hide: (d, b, e) => { e.stopPropagation(); const p = S.design.parts.find(x => x.id === d.id); p.hidden = !p.hidden; touch(true); renderLeft(); },
     dup: (d, b, e) => { e.stopPropagation(); duplicate(d.id); }, del: (d, b, e) => { e.stopPropagation(); remove(d.id); },
@@ -499,18 +453,7 @@
     else if (a === "open") { const d = TD.get(b.dataset.id); if (d) { S.design = d; S.sel = null; S.hist = []; S.hi = -1; S.dirty = false; snap(); needRebuild = true; closeModal(); renderAll(); setTimeout(frame, 30); } }
     else if (a === "del") { if (confirm("Supprimer ce char ?")) { TD.remove(b.dataset.id); if (S.design.id === b.dataset.id) S.design.id = null; openList(); } }
     else if (a === "new") { const k = $("#n-base").value || null; if (S.dirty && !confirm("Abandonner les modifications non enregistrées ?")) return; closeModal(); newDesign(b.dataset.v, k); }
-    else if (a === "apply") {
-      const k = $("#a-tank").value; TD.setActive(k, S.design.id); S.design.base = S.design.base || k;
-      if (S.design.armor && typeof TANK_MODULES !== "undefined" && TANK_MODULES[k]) {
-        TANK_MODULES[k].armor = JSON.parse(JSON.stringify(S.design.armor));
-        try {
-          const ov = JSON.parse(localStorage.getItem("tankArmorOverrides") || "{}");
-          ov[k] = TANK_MODULES[k].armor;
-          localStorage.setItem("tankArmorOverrides", JSON.stringify(ov));
-        } catch (err) {}
-      }
-      toast("Actif sur " + k + " — modèle + blindage en jeu"); openApply();
-    }
+    else if (a === "apply") { const k = $("#a-tank").value; TD.setActive(k, S.design.id); S.design.base = S.design.base || k; toast("Actif sur " + k + " — visible dans le hangar et au combat"); openApply(); }
     else if (a === "unapply") { TD.setActive(b.dataset.v, null); openApply(); }
   });
   function exportJSON() {
