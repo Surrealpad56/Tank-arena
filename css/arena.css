@@ -231,7 +231,7 @@ body.touch #rep .db { flex-direction: column; }
 body.touch #rep canvas { width: 140px; height: 140px; }
 
 /* Sniper : atténuer les panneaux */
-body.sniper #rep { opacity: .35; transition: opacity .2s; }
+/* HUD complet aussi en sniper */
 
 
 /* Indicateur de recharge mobile ; commandes tactiles existantes conservées */
@@ -326,8 +326,8 @@ body.sniper #rep { opacity: .35; transition: opacity .2s; }
 #scope-info div { display: flex; flex-direction: column; align-items: center; min-width: 54px; }
 #scope-info span { font: 600 9px var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.5); }
 #scope-info b { font: 700 15px var(--font-display); letter-spacing: .04em; color: #f3f6f8; font-variant-numeric: tabular-nums; }
-body.sniper #range { display: none; }
-body.sniper #dmg, body.sniper #veh { opacity: .38; transition: opacity .2s; }
+body.sniper #range { display: block; opacity: 1; }
+body.sniper #dmg, body.sniper #veh, body.sniper #ammo, body.sniper #top, body.sniper #mini, body.sniper #foe, body.sniper #feed, body.sniper #dmg-out { opacity: 1 !important; }
 body.sniper #target-info { top: calc(50% - var(--lens, 37vmin) * .55); }
 body.sniper #penetration { top: calc(50% - var(--lens, 37vmin) * .55 - 22px); }
 @media (max-width: 700px) { #scope-info { gap: 8px; padding: 4px 8px; } #scope-info b { font-size: 13px; } #scope-info div { min-width: 44px; } }
@@ -372,7 +372,7 @@ body.touch #feed { top: 120px; }
 #rm-time { font: 700 18px/1.1 var(--font-display); color: var(--ok); letter-spacing: .04em; }
 #rm-mod { font-size: 12px; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 body.touch #repair-mark { bottom: 160px; transform: translateX(-50%) scale(.9); }
-body.sniper #repair-mark { opacity: .55; }
+body.sniper #repair-mark { opacity: 1; }
 
 /* Télémétrie véhicule */
 #veh { width: 300px; }
@@ -393,3 +393,16 @@ body.sniper #repair-mark { opacity: .55; }
 #hud.cine-end #markers, #hud.cine-end #reticle, #hud.cine-end #gun-mark,
 #hud.cine-end #repair-mark, #hud.cine-end #touch { opacity: 0; pointer-events: none; transition: opacity .35s; }
 #cine-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 9000; }
+
+/* Boutons réduire panneaux retirés */
+.hud-fold { display: none !important; }
+#veh-name:empty, #veh-cat:empty { display: none; }
+/* HUD au-dessus de la lunette sniper */
+#scope { z-index: 2; }
+#reticle { z-index: 3; }
+#gun-mark { z-index: 4; }
+#top, #mini, #foe, #feed, #veh, #ammo, #dmg, #dmg-out, #repair-mark, #markers { z-index: 12; }
+body.sniper #top, body.sniper #mini, body.sniper #foe, body.sniper #feed,
+body.sniper #veh, body.sniper #ammo, body.sniper #dmg, body.sniper #dmg-out,
+body.sniper #repair-mark, body.sniper #markers { opacity: 1 !important; pointer-events: none; }
+#scope-info { z-index: 5; }
