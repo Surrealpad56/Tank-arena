@@ -227,7 +227,6 @@ class Shell extends Item {
     super(origin.x, origin.y);
     this.z = origin.z;
     this.owner = owner; this.type = ammoType; this.explode = false; this.nbImage = 0; this.age = 0; this.travel = 0;
-    this.originX = origin.x; this.originY = origin.y; this.originZ = origin.z;
     this.fuzeDelay = 0; this.pendingTarget = null; this.pendingInfo = null; this.networked = !owner;
     const data = getAmmoData(ammoType, ownerModules);
     this.data = data;
@@ -303,7 +302,8 @@ class Shell extends Item {
     this._finish();
     if (this.type === "fumigène") { FX.smokeScreen(this.x * PX, this.z * PX, this.y * PX); addDamageEvent("blocked", "FUMÉE déployée"); return; }
     if (this.owner === localTank) battleStats.shotsHit++;
-    target._lastShell = this;
+    // Les obus distants sont simulés ici ; seul le char local peut être blessé.
+    // Les NetTank ont leur propre takeShellHit() (impact visuel uniquement).
     target.takeShellHit(this, hit);
   }
 }
@@ -340,7 +340,11 @@ class Tank extends Item {
     this.aimTarget = null;
     this.wreckTimer = 0; this.dustTimer = 0;
 
-    const maxMs = (this._tankModules.speed || 40) / 3.6, revMs = Math.abs(this._tankModules.reverseSpeed || -6) / 3.6;
+    const maxMs = (this._tankModules.speed || 40) / 3.6;
+    /* Marche arrière jouable : au moins 30 % de la Vmax et 12 km/h (les fiches historiques ~4–7 km/h sont trop lentes en jeu). */
+    const revKmhData = Math.abs(this._tankModules.reverseSpeed || 0);
+    const revKmh = Math.max(12, Math.min(maxMs * 3.6 * 0.35, revKmhData > 0 && revKmhData < 80 ? Math.max(revKmhData, maxMs * 3.6 * 0.28) : maxMs * 3.6 * 0.3));
+    const revMs = revKmh / 3.6;
     const maxPxTick = maxMs * PIXELS_PER_METER * TICK_RATE, revPxTick = revMs * PIXELS_PER_METER * TICK_RATE;
     const weightT = this._tankModules.weightTons || this.profile.weightTons || 30;
     this._accInertia = Math.pow(weightT / 30, 0.55); this._rotInertia = Math.pow(weightT / 30, 0.65);
@@ -353,7 +357,7 @@ class Tank extends Item {
     this._yawT = clamp(0.5 * Math.sqrt(weightT / 30), 0.32, 1.1);                   // s pour atteindre cette rotation (inertie en lacet)
     this._steerIn = 0; this.lat = 0; this._flipT = 0; this._flipDir = 1; this._brk = 0; this._driven = false; this.accPitch = 0; this.accRoll = 0;
     this.maxPxTick = maxPxTick; this.revPxTick = revPxTick;
-    this.gearSpeed = { "-2": -revPxTick, "-1": -revPxTick * 0.5, "0": 0, "1": maxPxTick * 0.15, "2": maxPxTick * 0.30, "3": maxPxTick * 0.50, "4": maxPxTick * 0.68, "5": maxPxTick * 0.85, "6": maxPxTick };
+    this.gearSpeed = { "-2": -revPxTick, "-1": -revPxTick * 0.7, "0": 0, "1": maxPxTick * 0.15, "2": maxPxTick * 0.30, "3": maxPxTick * 0.50, "4": maxPxTick * 0.68, "5": maxPxTick * 0.85, "6": maxPxTick };
     this.maxTurretRad = degToRad(this._tankModules.turretRotSpeed ?? 15) * TICK_RATE;
     this.elevMin = this.profile.casemate ? -6 : (this.profile.cat === "heavy" ? -6 : -8);
     this.elevMax = this.profile.casemate ? 14 : (this.profile.cat === "td_heavy" ? 15 : 20);
@@ -594,13 +598,18 @@ class Tank extends Item {
       const cap = this.gearSpeed[String(this.gear)] || this.maxPxTick;
       this._throttle(cap * Math.min(1, throttle));
     } else if (throttle < -0.05) {
+      if (this.speed > 0.35) { this.brake(); return; }
       this._autoGear(-1);
       const cap = Math.abs(this.gearSpeed[String(this.gear)] || this.revPxTick);
       this._throttle(-cap * Math.min(1, -throttle));
     } else this._coast();
   }
   _autoGear(dir) {
-    if (dir < 0) { this.gear = Math.abs(this.speed) > this.revPxTick * 0.45 ? -2 : -1; return; }
+    if (dir < 0) {
+      /* R1 au démarrage, R2 dès qu'on a un peu de vitesse arrière. */
+      this.gear = (this.speed < -this.revPxTick * 0.25) ? -2 : -1;
+      return;
+    }
     if (dir === 0 || Math.abs(this.speed) < 0.02) { this.gear = 0; return; }
     const max = this.maxPxTick || 1, r = Math.abs(this.speed) / max;
     let g = 1;
@@ -609,29 +618,29 @@ class Tank extends Item {
   }
   move(dir = 1) {
     if (!this.modules.engine || this.engineHealth <= 0) return;
-    if (dir > 0) { this._autoGear(1); this._throttle(this.gearSpeed[String(this.gear)] || 0); }
-    else if (Math.abs(this.speed) < 0.05) { this._autoGear(-1); this._throttle(this.gearSpeed[String(this.gear)] || 0); }
-    else this.brake();
+    if (dir > 0) {
+      this._autoGear(1);
+      this._throttle(this.gearSpeed[String(this.gear)] || 0);
+    } else {
+      /* Marche arrière : freiner si on avance encore vite, sinon engager R. */
+      if (this.speed > 0.35) {
+        this.brake();
+      } else {
+        this._autoGear(-1);
+        this._throttle(this.gearSpeed[String(this.gear)] || -this.revPxTick);
+      }
+    }
   }
   rotate(dir) { this._steerIn += dir; }
   repair() {
-    if (Math.abs(this.speed) > 0.3) { this._repairTimer = 0; this._repairJob = null; return; }
-    const jobs = (typeof Dmg !== "undefined" && Dmg.listDamaged) ? Dmg.listDamaged(this) : [];
+    if (Math.abs(this.speed) > 0.3) { this._repairTimer = 0; return; }
     this._repairTimer++;
-    this._repairJob = {
-      jobs: jobs.length ? jobs : [{ id: "_none", label: "Réparation", sec: 3 }],
-      jobIdx: 0, doneTicks: this._repairTimer, totalTicks: 180
-    };
     if (this._repairTimer % 60 === 0) addDamageEvent(" ", "Réparation… " + Math.floor(this._repairTimer / 60) + " s / 3 s");
     if (this._repairTimer >= 180) {
-      this._repairTimer = 0; this._repairJob = null;
-      const r = (typeof Dmg !== "undefined" && Dmg.repairStep) ? Dmg.repairStep(this) : null;
-      if (r && r.ok) {
-        addDamageEvent("track", r.msg + (r.left ? " · reste " + r.left : ""));
-        if (this.view && this.view.setTrackBroken) this.view.setTrackBroken(!this.modules.trackLeft, !this.modules.trackRight);
-      } else {
-        addDamageEvent("track", (r && r.msg) || "Rien à réparer");
-      }
+      this._repairTimer = 0;
+      if (!this.modules.trackLeft) { this.modules.trackLeft = true; addDamageEvent("track", "Chenille gauche réparée"); }
+      else if (!this.modules.trackRight) { this.modules.trackRight = true; addDamageEvent("track", "Chenille droite réparée"); }
+      else { const r = Dmg.repairStep(this); addDamageEvent("track", r || "Rien à réparer"); }
     }
   }
   /* Le canon est-il aligné (écart en radians) sur l'azimut demandé ? */
@@ -696,23 +705,6 @@ class Tank extends Item {
 
   /* Dégâts internes : voir arena-damage.js */
   _interior(shell, info, res, lcl, mineS) {
-    if (info && info.zone === "chenilles" && (res.outcome === "pen" || res.outcome === "overmatch" || res.outcome === "spall")) {
-      const right = (info.side == null ? 1 : info.side) > 0;
-      if (right) {
-        if (this.modules.trackRight) {
-          this.modules.trackRight = false;
-          if (lcl) this._ev("track", "Chenille droite sectionnée");
-          else if (mineS) this._ev("track", "Chenille droite adverse sectionnée");
-        }
-      } else {
-        if (this.modules.trackLeft) {
-          this.modules.trackLeft = false;
-          if (lcl) this._ev("track", "Chenille gauche sectionnée");
-          else if (mineS) this._ev("track", "Chenille gauche adverse sectionnée");
-        }
-      }
-      if (this.view && this.view.setTrackBroken) this.view.setTrackBroken(!this.modules.trackLeft, !this.modules.trackRight);
-    }
     const out = Dmg.penetrate(this, shell, info, res); if (!out) return;
     if (lcl || mineS) { HUD.report(out.rep, lcl ? "in" : "out"); if (mineS && !this.destroyed) Dmg.showXray(this, 8); }
     if (lcl) HUD.reportIncoming(out.rep);
@@ -734,14 +726,6 @@ class Tank extends Item {
     FX.explosion(wx, (this.gz || 0) * PX + P.hullTop + 0.6, wz, big ? 1.5 : 1.1); playExplosionSound(this.x, this.y);
     this.view.setDestroyed(true);
     const killer = this._lastHitBy;
-    try {
-      const sh = this._lastShell;
-      window.LastKillShot = {
-        from: sh ? { x: sh.originX * PX, y: sh.originZ * PX, z: sh.originY * PX } : null,
-        to: { x: this.x * PX, y: ((this.gz || 0) * PX) + (this.profile.hullTop || 1.5), z: this.y * PX },
-        killer, victim: this, team: this.teamId, t: performance.now()
-      };
-    } catch (e) { }
     if (typeof Net !== "undefined" && Net.on && !this.remote) Net.dead(this, killer, big);
     if (this === localTank) {
       battleStats.deaths++; HUD.onPlayerDestroyed(killer);
