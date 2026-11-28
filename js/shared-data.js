@@ -60,29 +60,28 @@ const TANK_MODULES =
     "reloadSec": 5.5,
     "armor": {
       "hullFront": {
-        "thickness": 30,
-        "angle": 15
+        "plates": [
+          { "name": "Glacis", "thickness": 80, "angle": 55, "u0": 0, "u1": 1, "v0": 0.32, "v1": 1 },
+          { "name": "Nez inférieur", "thickness": 60, "angle": 35, "u0": 0, "u1": 1, "v0": 0, "v1": 0.32 }
+        ]
       },
       "hullSide": {
-        "thickness": 30,
-        "angle": 0
+        "plates": [
+          { "name": "Flanc supérieur", "thickness": 40, "angle": 0, "u0": 0, "u1": 1, "v0": 0.45, "v1": 1 },
+          { "name": "Flanc inférieur", "thickness": 40, "angle": 0, "u0": 0, "u1": 1, "v0": 0, "v1": 0.45 }
+        ]
       },
-      "hullRear": {
-        "thickness": 21,
-        "angle": 10
-      },
+      "hullRear": { "thickness": 40, "angle": 30 },
       "turretFront": {
-        "thickness": 30,
-        "angle": 10
+        "plates": [
+          { "name": "Masque", "thickness": 100, "angle": 10, "u0": 0.25, "u1": 0.75, "v0": 0.2, "v1": 0.85 },
+          { "name": "Front tourelle", "thickness": 100, "angle": 12, "u0": 0, "u1": 1, "v0": 0, "v1": 1 }
+        ]
       },
-      "turretSide": {
-        "thickness": 30,
-        "angle": 0
-      },
-      "turretRear": {
-        "thickness": 22,
-        "angle": 0
-      }
+      "turretSide": { "thickness": 45, "angle": 25 },
+      "turretRear": { "thickness": 45, "angle": 25 },
+      "hullRoof": { "thickness": 16, "angle": 0 },
+      "turretRoof": { "thickness": 16, "angle": 0 }
     },
     "ammo": {
       "AP": {

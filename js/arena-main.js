@@ -115,7 +115,7 @@ function frame(now) {
   // vues
   for (const it of items) if (it instanceof Tank) {
     it.syncView(a, fdt);
-    if (it !== localTank) it.view.setVisible(true);  // modèles 3D toujours visibles
+    if (it !== localTank) it.view.setVisible(it.teamId === localTank.teamId || (it.spotLevel || 0) >= 2 || it.destroyed);
     if (live) it.fxUpdate(dt);
   }
   Cam.update(dt, S.camera);
@@ -132,4 +132,9 @@ function frame(now) {
   World.render();
 }
 
+try {
+  const ov = JSON.parse(localStorage.getItem("tankArmorOverrides") || "{}");
+  if (ov && typeof TANK_MODULES !== "undefined")
+    for (const k of Object.keys(ov)) if (TANK_MODULES[k] && ov[k]) TANK_MODULES[k].armor = ov[k];
+} catch (e) {}
 window.addEventListener("DOMContentLoaded", boot);
