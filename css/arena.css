@@ -175,7 +175,7 @@ body.touch #feed { top: 60px; width: 240px; }
 /* ───── Panneaux dégâts (votre char / tirs infligés) ───── */
 #dmg, #rep { background: var(--panel); border: 1px solid var(--line); }
 #dmg { left: 14px; bottom: 14px; width: 360px; }
-#rep { right: 14px; bottom: 14px; width: 360px; border-color: var(--line-strong); }
+#rep { display: none !important; right: 14px; bottom: 14px; width: 360px; border-color: var(--line-strong); }
 .dh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; letter-spacing: .1em; color: var(--dim); }
 #rep-title { color: var(--amber); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #rep-sub { font-size: 12px; color: var(--text); text-align: right; }
 .db { display: flex; gap: 10px; padding: 10px; align-items: flex-start; }
@@ -373,3 +373,23 @@ body.touch #feed { top: 120px; }
 #rm-mod { font-size: 12px; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 body.touch #repair-mark { bottom: 160px; transform: translateX(-50%) scale(.9); }
 body.sniper #repair-mark { opacity: .55; }
+
+/* Télémétrie véhicule */
+#veh { width: 300px; }
+#veh-body { display: flex; gap: 10px; padding: 8px 10px 10px; align-items: flex-start; }
+#veh-stats { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.spd { display: flex; align-items: baseline; gap: 6px; }
+.spd b { font: 700 34px/1 var(--font-display); }
+.spd span { color: var(--dim); font-size: 12px; }
+.gear { font-size: 12px; color: var(--dim); }
+.gear b { color: var(--text); font-size: 15px; }
+.rpm { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--dim); }
+.rpm b { color: var(--text); font: 700 18px/1 var(--font-display); }
+#veh-stats #veh-lights { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#veh-stats .light { font-size: 9px; }
+/* Cinématique de fin */
+#hud.cine-end #top, #hud.cine-end #mini, #hud.cine-end #foe, #hud.cine-end #feed,
+#hud.cine-end #veh, #hud.cine-end #ammo, #hud.cine-end #rep, #hud.cine-end #dmg-out,
+#hud.cine-end #markers, #hud.cine-end #reticle, #hud.cine-end #gun-mark,
+#hud.cine-end #repair-mark, #hud.cine-end #touch { opacity: 0; pointer-events: none; transition: opacity .35s; }
+#cine-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 9000; }
