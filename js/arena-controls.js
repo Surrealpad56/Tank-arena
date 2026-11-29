@@ -5,7 +5,7 @@
    ========================================================================== */
 console.log("[TankArena] chargement : arena-controls.js");
 
-const Input = { up: false, down: false, left: false, right: false, brake: false, fire: false, repair: false, joy: { active: false, x: 0, y: 0, id: null }, look: { id: null, x: 0, y: 0 } };
+const Input = { up: false, down: false, left: false, right: false, brake: false, fire: false, repair: false, repairPrev: false, joy: { active: false, x: 0, y: 0, id: null }, look: { id: null, x: 0, y: 0 } };
 const Game = { paused: true, started: false, canvas: null };
 
 function setPaused(p) {
@@ -133,25 +133,20 @@ function applyPlayerInput() {
   if (Input.left) t.rotate(-1);
   if (Input.right) t.rotate(1);
   // La réparation est autorisée uniquement à l'arrêt (même seuil que Tank.repair()).
+  // Appui unique sur R : démarre la réparation de tous les modules endommagés (file automatique).
   const repairBtn = document.getElementById("t-repair");
   const canRepair = Math.abs(t.speed) <= 0.3 && !t.destroyed && !Game.paused;
   if (repairBtn) {
     repairBtn.disabled = !canRepair;
     repairBtn.classList.toggle("is-disabled", !canRepair);
     repairBtn.setAttribute("aria-disabled", String(!canRepair));
-    repairBtn.title = canRepair ? "Maintenir pour réparer (3 s)" : "Réparation indisponible pendant le mouvement";
+    repairBtn.title = canRepair ? "Appuyez sur R pour réparer" : "Réparation indisponible pendant le mouvement";
   }
-  if (Input.repair && canRepair) {
-    const previousRepairTimer = t._repairTimer;
+  // Détection du front montant de R (appui unique, pas de maintien)
+  const repairPressed = Input.repair && !Input.repairPrev;
+  Input.repairPrev = Input.repair;
+  if (repairPressed && canRepair) {
     t.repair();
-    // Un seul cycle de réparation par appui : il faut relâcher puis maintenir à nouveau.
-    if (previousRepairTimer < 180 && t._repairTimer === 0 && previousRepairTimer >= 179) {
-      Input.repair = false;
-      if (repairBtn) repairBtn.setAttribute("aria-pressed", "false");
-    }
-  } else {
-    Input.repair = false;
-    if (t._repairTimer > 0 && t._repairTimer < 180) t._repairTimer = 0;
   }
   if (Input.fire) t.fire();
 }

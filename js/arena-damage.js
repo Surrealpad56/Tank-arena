@@ -62,7 +62,8 @@ const Dmg = (function () {
     const mk = (id, kind, label, frame, c, h, o = {}) => {
       const entry = Object.assign({
         id, kind, label, frame, c, h: h.map(v => Math.max(0.08, v)), hp: 1,
-        dense: true, res: 10, shape: "box", vuln: 1, present: true, role: null
+        dense: true, res: 10, shape: "box", vuln: 1, present: true, role: null,
+        repairTime: { crew: 5, engine: 10, trans: 8, breech: 12, ring: 8, ammo: 15, fuel: 10, battery: 6, vision: 4, stabilizer: 6 }[kind] || 8
       }, o);
       entry.h = entry.h.map(v => Math.max(0.08, v));
       if (entry.present === false) entry.hp = 0;
@@ -301,6 +302,10 @@ const Dmg = (function () {
       if (!armed) {
         const w = walkSolid(ctx, entry, d, E, tEnv); ctx.segs.push({ a: entry, b: add(entry, d, Math.min(w.t, tEnv)), k: "path" });
         endPt = add(entry, d, Math.min(w.t, tEnv)); ctx.notes.push("Fusée non armée : obus plein"); burst(ctx, entry, 3 + Math.round(cal * 0.05), 1.6, d, 0, 0.45);
+        if (w.t >= tEnv && w.E > 0) {
+          const exit = add(entry, d, tEnv + 0.05); ctx.exit = exit;
+          burst(ctx, ctx.exit, 4 + Math.round(cal * 0.05), 1.2 + cal * 0.02, d, 0, 0.6);
+        }
       } else {
         const delay = 0.45 + 0.4 * clamp(ratio, 0.6, 2);          // distance de fonctionnement de la fusée (m)
         const w = walkSolid(ctx, entry, d, E, Math.min(delay, tEnv + 0.2));
@@ -309,6 +314,7 @@ const Dmg = (function () {
         if (!ctx.detonated && delay > tEnv && w.E > 0) {
           ctx.notes.push("Obus ressorti avant l'explosion"); endPt = add(entry, d, tEnv);
           const exit = add(entry, d, tEnv + 0.05); ctx.exit = exit;
+          burst(ctx, ctx.exit, 4 + Math.round(cal * 0.05), 1.2 + cal * 0.02, d, 0, 0.6);
         } else {
           const p = add(entry, d, Math.min(stopT, tEnv)); endPt = p; ctx.burstAt = p;
           burst(ctx, p, 16 + Math.round(cal * 0.5), 2.2 + cal * 0.025, d, 0.6, 0);
@@ -321,7 +327,12 @@ const Dmg = (function () {
       const w = walkSolid(ctx, entry, d, E, tEnv);
       const stopT = Math.min(w.t, tEnv); ctx.segs.push({ a: entry, b: add(entry, d, stopT), k: "path" });
       endPt = add(entry, d, stopT);
-      if (!ctx.detonated && w.E > 0 && w.t >= tEnv - 1e-3) { ctx.notes.push("Obus traversant"); ctx.exit = add(entry, d, tEnv + 0.05); }
+      if (!ctx.detonated && w.E > 0 && w.t >= tEnv - 1e-3) {
+        ctx.notes.push("Obus traversant"); ctx.exit = add(entry, d, tEnv + 0.05);
+        // Éclats de blindage à la sortie (spall intérieur) : un obus qui traverse
+        // crée systématiquement des éclats à l'arrière de la plaque.
+        burst(ctx, ctx.exit, 4 + Math.round(cal * 0.05), 1.2 + cal * 0.02, d, 0, 0.6);
+      }
       burst(ctx, entry, 3 + Math.round(cal * 0.08 * Math.min(2, ratio)), 2.0, d, 0, 0.44);
     }
 
