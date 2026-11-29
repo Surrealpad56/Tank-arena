@@ -22,7 +22,7 @@ const HUD = (function () {
   H.buildScope = function () {
     const svg = $("scope-ret"); if (!svg) return;
     const W = innerWidth, Hh = innerHeight, u = Math.min(W, Hh) / 100, lens = 37 * u;
-    const mil = (Hh / 2) / Math.tan(degToRad(Cam.fovSniper) / 2) * 0.001;         // pixels par milliradian
+    const mil = (Hh / 2) / Math.tan(degToRad(Cam.fovSniperCur || Cam.fovSniper) / 2) * 0.001; // pixels par milliradian (zoom dynamique)
     svg.setAttribute("viewBox", `${-W / 2} ${-Hh / 2} ${W} ${Hh}`);
     const L = [], S = (cls, d, w) => L.push(`<path class="${cls}" d="${d}" stroke-width="${w}"/>`);
     const both = (d, w) => { S("sh", d, w + 2.2); S("ln", d, w); };
