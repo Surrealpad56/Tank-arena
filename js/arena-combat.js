@@ -182,9 +182,12 @@ function switchAmmo(type) {
 
 /* ───────────── IA ───────────── */
 const DIFF = {
-  easy: { err: 70, tol: 0.10, think: 28, speed: 0.7, range: 2300 },
-  normal: { err: 30, tol: 0.06, think: 18, speed: 0.9, range: 2900 },
-  hard: { err: 9, tol: 0.035, think: 10, speed: 1.0, range: 3500 }
+  debutant:  { err: 120, tol: 0.20, think: 40, speed: 0.5, range: 1800 },   // fonce tout droit, tire n'importe où
+  facile:    { err: 80,  tol: 0.15, think: 32, speed: 0.6, range: 2200 },
+  moyen:     { err: 40,  tol: 0.08, think: 22, speed: 0.8, range: 2800 },
+  difficile: { err: 20,  tol: 0.05, think: 14, speed: 0.95, range: 3400 },
+  expert:    { err: 8,   tol: 0.03, think: 10, speed: 1.05, range: 4000 },
+  maitre:    { err: 3,   tol: 0.015, think: 6, speed: 1.15, range: 4500 }   // flanc, angle blindage, vise points faibles
 };
 function enemiesOf(bot) {
   const out = [];
@@ -318,13 +321,16 @@ function createBotAI(bot) {
     }
     const enemies = bh === "patrol" ? [] : enemiesOf(this);
     const tac = bh === "patrol" ? null : tacticalAssess(this);
+    /* Difficultés basiques : comportement simple, pas de tactique avancée */
+    const isBasic = (ARENA_CFG.difficulty === "debutant" || ARENA_CFG.difficulty === "facile");
 
-    /* Recalcul de la tactique toutes les ~2 secondes */
-    if (--this._tacticT <= 0 && tac) {
+    /* Recalcul de la tactique toutes les ~2 secondes (désactivé en débutant/facile) */
+    if (!isBasic && --this._tacticT <= 0 && tac) {
       this._tacticT = 60 + Math.floor(Math.random() * 40);
       this._tactic = chooseTactic(this, tac);
       this._flankPos = null;
     }
+    if (isBasic) this._tactic = "front";
 
     if (--this._think <= 0) {
       this._think = d.think + Math.floor(Math.random() * 6);
@@ -336,8 +342,8 @@ function createBotAI(bot) {
         const los = losInfo(this.x, this.y, this.eyeZ, e.x, e.y, e.eyeZ || 2.4 * M2PX);
         if (los.blocked) continue;
         const danger = e.teamId !== this.teamId && (e.health || 1) < 100 ? 0.8 : 1;
-        // Privilégier les cibles exposées (côté/arrière visible)
-        const weak = canSeeWeakPoint(this, e) ? -200 : 0;
+        // Privilégier les cibles exposées (côté/arrière visible) — désactivé en débutant/facile
+        const weak = (!isBasic && canSeeWeakPoint(this, e)) ? -200 : 0;
         const score = dist * danger + (e === this._target ? -180 : 0) + weak;
         if (score < bestScore) { bestScore = score; best = e; }
       }
@@ -361,8 +367,8 @@ function createBotAI(bot) {
         tt = Math.max(0.15, Math.hypot(ax - this.x, ay - this.y) / Math.max(120, vpx));
       }
       const scaleErr = clamp(dist / 1800, 0.35, 2.2);
-      /* Ciblage des points faibles : viser le côté/arrière si visible */
-      const wp = canSeeWeakPoint(this, tg) ? getWeakPointAim(this, tg) : null;
+      /* Ciblage des points faibles : viser le côté/arrière si visible — désactivé en débutant/facile */
+      const wp = (!isBasic && canSeeWeakPoint(this, tg)) ? getWeakPointAim(this, tg) : null;
       const aimX = wp ? wp.x : tg.x + tvx * tt + this._noise.x * scaleErr;
       const aimY = wp ? wp.y : tg.y + tvy * tt + this._noise.y * scaleErr;
       this.aimTarget = { x: aimX, y: aimY, z: tg.centerZ ? tg.centerZ() : 40 };
@@ -430,9 +436,10 @@ function createBotAI(bot) {
     /* ── Application de l'angulation du blindage ── */
     if (this._tactic === "brawler" || this._tactic === "front") {
       const P = this.profile || {};
-      /* Les chars casemate (canon solidaire du hull) restent face à l'ennemi
-         pour pouvoir tirer ; pas d'angulation pour eux. */
-      if (P.casemate) {
+      /* Difficultés basiques : pas d'angulation, on reste face à l'ennemi */
+      if (isBasic || P.casemate) {
+        /* Les chars casemate (canon solidaire du hull) restent face à l'ennemi
+           pour pouvoir tirer ; pas d'angulation pour eux. */
         moveTowards(this, goalX, goalY, throttle, d);
       } else {
         /* Présenter le hull à 30-45° (0.52-0.78 rad) de l'ennemi pour augmenter
