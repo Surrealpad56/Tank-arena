@@ -1,6 +1,6 @@
 /* ==========================================================================
    LOBBY-SECTIONS.JS — Les huit sections du poste de commandement :
-   01 QG · 02 Combat · 03 Hangar · 04 Recherche · 05 Carrière · 06 Réglages · 07 Compte.
+   01 QG · 02 Combat · 03 Hangar · 04 Recherche · 05 Carrière · 06 Réglages · 07 Atelier · 08 Compte.
    Toutes les valeurs affichées proviennent des données réelles du jeu
    (shared-data.js, tank-catalog.js, Store) — aucune information factice.
    ========================================================================== */
@@ -393,11 +393,11 @@ const SecHangar = {
         <div class="ov"><div><h2>${escHTML(hg.sel)}</h2><div class="sub">${I.nation.name} · rang ${ROMAN[I.tier]} · ${I.cat}</div></div><div style="pointer-events:auto">${isCur ? `<span class="tag ok">Véhicule actif</span>` : `<button class="btn primary" data-a="choose">Choisir ce véhicule</button>`}</div></div></div>
         <div class="card"><h3>Munitions <span class="muted" style="font-size:13px;letter-spacing:.06em;text-transform:none">Touches 1 et 2 en combat</span></h3><div class="body"><div class="ammo-row">${ammoKeys.map(k => { const d = I.m.ammo[k], sel1 = isCur && k === a1, sel2 = isCur && k === a2; const info = ammoData[k] || {}; return `<div class="am ${sel1 ? "s1" : sel2 ? "s2" : ""}" title="${escHTML(info.desc || "")}"><b style="color:${info.color || "#fff"}">${k}</b>${sel1 ? `<span class="sl tag" style="color:var(--ally);border-color:var(--ally)">Obus 1</span>` : sel2 ? `<span class="sl tag amber">Obus 2</span>` : ""}<small>Pénétration ${d.penetration} mm · dégâts ${d.damage}</small><small>${d.muzzleVelocity} m/s · ${d.caliber} mm</small><div style="display:flex;gap:6px;margin-top:6px"><button class="btn sm" data-a="ammo" data-s="1" data-k="${k}" ${isCur ? "" : "disabled"}>1</button><button class="btn sm" data-a="ammo" data-s="2" data-k="${k}" ${isCur ? "" : "disabled"}>2</button></div></div>`; }).join("")}</div>
         ${isCur ? "" : `<div class="note" style="margin-top:10px">Choisissez ce véhicule pour configurer ses munitions.</div>`}</div></div></div>
-      <div class="card hg-spec cut"><h3>Fiche technique</h3><div class="body">${specBlock(I)}${armorSVG(I)}<div class="note" style="margin-top:10px">Valeurs réellement utilisées par le moteur de combat.</div></div></div></div>`;
+      <div class="card hg-spec cut"><h3>Fiche technique</h3><div class="body">${specBlock(I)}${armorSVG(I)}<div class="note" style="margin-top:10px">Valeurs réellement utilisées par le moteur de combat.</div><div style="margin-top:12px"><button class="btn" data-a="atelier">Modifier l'apparence (Atelier)</button></div></div></div></div>`;
     Preview.attach($("#hg-view")); Preview.show(hg.sel).then(() => { const s = $("#hg-model"); if (s) { s.textContent = Preview.model ? "Modèle 3D fourni" : "Modèle générique du jeu"; s.className = "status tag " + (Preview.model ? "ok" : ""); s.style.textTransform = "none"; } });
     const re = () => SecHangar.render(el);
     on(el, {
-      cat: d => { hg.cat = d.v; re(); }, nat: d => { hg.nat = d.v; re(); }, pick: d => { hg.sel = d.n; re(); }, goResearch: () => Nav.go("research"),
+      cat: d => { hg.cat = d.v; re(); }, nat: d => { hg.nat = d.v; re(); }, pick: d => { hg.sel = d.n; re(); }, goResearch: () => Nav.go("research"), atelier: () => { location.href = "editor.html?tank=" + encodeURIComponent(hg.sel); },
       choose: () => { Store.setTank(hg.sel); refreshAll(); toast("Véhicule actif : " + hg.sel); },
       ammo: d => { Store.setAmmo(+d.s, d.k); re(); }
     });
@@ -407,8 +407,21 @@ const SecHangar = {
 /* ===================================================================
    07 ATELIER — liste des chars dessinés (éditeur 3D : editor.html)
    =================================================================== */
-/* Atelier retiré du lobby — accessible via admin. */
-const SecAtelier = { render() {} };
+const SecAtelier = {
+  render(el) {
+    const all = Object.values(TankDesigns.all()).sort((a, b) => (b.updated || 0) - (a.updated || 0)), act = TankDesigns.activeMap();
+    el.innerHTML = `<div class="card cut"><h3>Atelier de chars</h3><div class="body">
+        <div class="muted" style="margin-bottom:12px;font-size:14px">Modélisez vos propres véhicules en 3D (caisse, tourelle, canon, chenilles, détails, peinture et camouflage), puis activez-les : ils remplacent l'apparence du char choisi dans le hangar et au combat. Les statistiques ne changent pas.</div>
+        <button class="btn primary" data-a="open">Ouvrir l'atelier</button></div></div>
+        <button class="btn" data-a="cinematics">Éditeur de cinématique</button>
+      <div class="card" style="margin-top:16px"><h3>Mes chars <span class="num muted">${all.length}</span></h3><div class="body">${all.map(d => { const on = Object.keys(act).filter(k => act[k] === d.id); return `<div class="field"><div><b>${escHTML(d.name)}</b><small>${d.parts.length} pièces${on.length ? " · actif sur " + on.map(escHTML).join(", ") : " · non utilisé en jeu"}</small></div><div style="display:flex;gap:8px"><button class="btn" data-a="edit" data-id="${d.id}">Modifier</button><button class="btn" data-a="del" data-id="${d.id}">Supprimer</button></div></div>`; }).join("") || `<div class="muted">Aucun char pour l'instant : ouvrez l'atelier, choisissez un style de départ et commencez à modeler.</div>`}</div></div>`;
+    on(el, {
+      open: () => { location.href = "editor.html"; }, edit: d => { location.href = "editor.html?id=" + d.id; },
+      cinematics: () => {location.href = "cinematic-editor.html";},
+      del: d => { if (confirm("Supprimer ce char ?")) { TankDesigns.remove(d.id); SecAtelier.render(el); } }
+    });
+  }
+};
 
 /* ===================================================================
    04 RECHERCHE

@@ -8,7 +8,8 @@ const SECTIONS = [
   { id: "research", n: "04", label: "Recherche", title: "Arbre de recherche", el: "s-research", mod: SecResearch },
   { id: "career", n: "05", label: "Carrière", title: "Carrière", el: "s-career", mod: SecCareer },
   { id: "settings", n: "06", label: "Réglages", title: "Réglages", el: "s-settings", mod: SecSettings },
-  { id: "compte", n: "07", label: "Compte", title: "Compte, sauvegarde et amis", el: "s-compte", mod: SecCompte }
+  { id: "atelier", n: "07", label: "Atelier", title: "Atelier de chars", el: "s-atelier", mod: SecAtelier },
+  { id: "compte", n: "08", label: "Compte", title: "Compte, sauvegarde et amis", el: "s-compte", mod: SecCompte }
 ];
 const Nav = {
   cur: null,

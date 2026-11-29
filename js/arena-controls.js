@@ -52,7 +52,9 @@ function setupControls(canvas) {
     setKey(e.code, true);
     if (e.repeat) return;
     if (!localTank) return;
-    if (e.code === "Digit1" || e.code === "Numpad1") switchAmmo(selectedAmmos[0]);
+    if (e.code === "KeyQ") localTank.gear = Math.max(-2, localTank.gear - 1);
+    else if (e.code === "KeyE") localTank.gear = Math.min(6, localTank.gear + 1);
+    else if (e.code === "Digit1" || e.code === "Numpad1") switchAmmo(selectedAmmos[0]);
     else if (e.code === "Digit2" || e.code === "Numpad2") switchAmmo(selectedAmmos[1]);
     else if (e.code === "KeyV") Cam.setSniper(!Cam.sniper);
     else if (e.code === "KeyM") document.getElementById("mini").classList.toggle("big");
