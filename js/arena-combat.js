@@ -206,6 +206,90 @@ function objectiveFor(bot) {
   return { x: MAP_WIDTH / 2, y: MAP_HEIGHT / 2 };
 }
 
+/* ───────────── IA TACTIQUE AVANCÉE ───────────── */
+
+/* Analyse la situation de combat : retourne { allies, enemies, ratio, outnumbered, outnumbering } */
+function tacticalAssess(bot) {
+  const allies = [], enemies = [];
+  for (const it of items) {
+    if (!(it instanceof Tank) || it === bot || it.destroyed) continue;
+    if (it.teamId === bot.teamId) allies.push(it);
+    else enemies.push(it);
+  }
+  const ratio = allies.length > 0 ? enemies.length / Math.max(1, allies.length) : enemies.length;
+  return {
+    allies: allies.length, enemies: enemies.length,
+    outnumbered: ratio > 1.3, outnumbering: ratio < 0.7,
+    enemyList: enemies, allyList: allies
+  };
+}
+
+/* Calcule une position de flanc (derrière ou côté de l'ennemi) pour contourner */
+function getFlankPos(bot, target) {
+  if (!target) return null;
+  const dx = target.x - bot.x, dy = target.y - bot.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 60) return { x: bot.x, y: bot.y };
+  // Angle de l'ennemi par rapport au bot
+  const ang = Math.atan2(dy, dx);
+  // Position de flanc : à 12-18m derrière le côté faible de l'ennemi
+  const flankAng = ang + (bot._strafe > 0 ? -2.4 : 2.4); // ±137° derrière l'ennemi
+  const flankDist = 500 + Math.random() * 400; // 5-9 m
+  return {
+    x: clamp(target.x + Math.sin(flankAng) * flankDist, 250, MAP_WIDTH - 250),
+    y: clamp(target.y - Math.cos(flankAng) * flankDist, 250, MAP_HEIGHT - 250)
+  };
+}
+
+/* Calcule l'angle de hull pour présenter le devant (face blindée) à l'ennemi principal */
+function getHullFaceAngle(bot, targetX, targetY) {
+  const dx = targetX - bot.x, dy = targetY - bot.y;
+  return Math.atan2(dy, dx); // angle vers l'ennemi = montrer le devant
+}
+
+/* Détermine si le bot peut voir un point faible (côté/arrière) de l'ennemi */
+function canSeeWeakPoint(bot, target) {
+  if (!target) return false;
+  const dx = target.x - bot.x, dy = target.y - bot.y;
+  const dist = Math.hypot(dx, dy);
+  const angToTarget = Math.atan2(dy, dx);
+  const rel = wrapAngle(angToTarget - target.alphaTank); // angle relatif au hull de l'ennemi
+  const absRel = Math.abs(rel);
+  // Côté ou arrière visible (au-delà de 60° du devant de l'ennemi)
+  return absRel > 1.05 && absRel < 5.23 && dist < 1500; // ±60° à ±300°
+}
+
+/* Calcule un point de visée sur le côté/arrière faible de l'ennemi */
+function getWeakPointAim(bot, target) {
+  if (!target) return null;
+  const dx = target.x - bot.x, dy = target.y - bot.y;
+  const angToTarget = Math.atan2(dy, dx);
+  const rel = wrapAngle(angToTarget - target.alphaTank);
+  let aimAng = angToTarget;
+  if (Math.abs(rel) > 1.05) {
+    // Viser le côté faible (derrière le flanc)
+    aimAng = target.alphaTank + (rel > 0 ? 2.0 : -2.0); // ±115° (arrière-côté)
+  }
+  const dist = Math.hypot(dx, dy);
+  return {
+    x: target.x + Math.sin(aimAng) * (dist * 0.15 + 100),
+    y: target.y - Math.cos(aimAng) * (dist * 0.15 + 100)
+  };
+}
+
+/* Détermine le rôle tactique du bot selon son char et la situation */
+function getBotRole(bot) {
+  const mods = bot._tankModules || {};
+  const speed = mods.speed || 40;
+  const armor = (mods.armor && mods.armor.hullFront && mods.armor.hullFront.thickness) || 50;
+  const canon = mods.canon || false;
+  // Léger et rapide = flanc; Lourd = front; Canon puissant = distance
+  if (speed >= 55 && armor <= 50) return "flanker";
+  if (armor >= 80) return "brawler";
+  if (canon && armor >= 60) return "support";
+  return "assault";
+}
+
 /* Champ d'essai : trajet circulaire des cibles « en mouvement » autour de leur point d'origine */
 function patrolGoal(bot) {
   const h = bot._home || { x: bot.x, y: bot.y }, R = 30 * M2PX;       // cercle de 30 m de rayon
@@ -221,6 +305,9 @@ function createBotAI(bot) {
   bot._behav = ARENA_CFG.mode === "test" && bot.teamId === "B" ? (ARENA_CFG.testBehavior || "static") : "combat";
   bot._think = Math.floor(Math.random() * 20); bot._clearT = 0; bot._clearTg = null; bot._clear = false; bot._target = null; bot._strafe = Math.random() < 0.5 ? 1 : -1; bot._strafeT = 0;
   bot._lastPos = { x: bot.x, y: bot.y }; bot._stuck = 0; bot._reverseT = 0; bot._noise = { x: 0, y: 0 };
+  /* État tactique */
+  bot._tactic = "front"; bot._tacticT = 0; bot._flankPos = null;
+  bot._role = getBotRole(bot);
   bot._botTick = function () {
     if (this.destroyed || gameOver) return;
     const d = D();
@@ -229,7 +316,15 @@ function createBotAI(bot) {
       this.aimTarget = { x: this.x + Math.sin(this.alphaTank) * 1500, y: this.y - Math.cos(this.alphaTank) * 1500, z: 40 };
       this.drive(0, 0); return;
     }
-    const enemies = bh === "patrol" ? [] : enemiesOf(this);   // cible en mouvement : ne réagit pas au joueur
+    const enemies = bh === "patrol" ? [] : enemiesOf(this);
+    const tac = bh === "patrol" ? null : tacticalAssess(this);
+
+    /* Recalcul de la tactique toutes les ~2 secondes */
+    if (--this._tacticT <= 0 && tac) {
+      this._tacticT = 60 + Math.floor(Math.random() * 40);
+      this._tactic = chooseTactic(this, tac);
+      this._flankPos = null;
+    }
 
     if (--this._think <= 0) {
       this._think = d.think + Math.floor(Math.random() * 6);
@@ -241,7 +336,9 @@ function createBotAI(bot) {
         const los = losInfo(this.x, this.y, this.eyeZ, e.x, e.y, e.eyeZ || 2.4 * M2PX);
         if (los.blocked) continue;
         const danger = e.teamId !== this.teamId && (e.health || 1) < 100 ? 0.8 : 1;
-        const score = dist * danger + (e === this._target ? -180 : 0);
+        // Privilégier les cibles exposées (côté/arrière visible)
+        const weak = canSeeWeakPoint(this, e) ? -200 : 0;
+        const score = dist * danger + (e === this._target ? -180 : 0) + weak;
         if (score < bestScore) { bestScore = score; best = e; }
       }
       this._target = best || this._target;
@@ -251,6 +348,8 @@ function createBotAI(bot) {
 
     const tg = this._target;
     let goalX = this.x, goalY = this.y, throttle = 0.3, wantFire = false;
+
+    /* ── TACTIQUE : choix de la position d'objectif ── */
     if (tg && !tg.destroyed) {
       const dx = tg.x - this.x, dy = tg.y - this.y, dist = Math.hypot(dx, dy);
       const data = getAmmoData(this.currentAmmo, this._tankModules) || { muzzleVelocity: 780 };
@@ -262,11 +361,11 @@ function createBotAI(bot) {
         tt = Math.max(0.15, Math.hypot(ax - this.x, ay - this.y) / Math.max(120, vpx));
       }
       const scaleErr = clamp(dist / 1800, 0.35, 2.2);
-      this.aimTarget = {
-        x: tg.x + tvx * tt + this._noise.x * scaleErr,
-        y: tg.y + tvy * tt + this._noise.y * scaleErr,
-        z: tg.centerZ ? tg.centerZ() : 40
-      };
+      /* Ciblage des points faibles : viser le côté/arrière si visible */
+      const wp = canSeeWeakPoint(this, tg) ? getWeakPointAim(this, tg) : null;
+      const aimX = wp ? wp.x : tg.x + tvx * tt + this._noise.x * scaleErr;
+      const aimY = wp ? wp.y : tg.y + tvy * tt + this._noise.y * scaleErr;
+      this.aimTarget = { x: aimX, y: aimY, z: tg.centerZ ? tg.centerZ() : 40 };
 
       const az = Math.atan2(this.aimTarget.y - this.y, this.aimTarget.x - this.x);
       const turretDiff = Math.abs(wrapAngle(az - this.alphaTurret));
@@ -275,19 +374,50 @@ function createBotAI(bot) {
       const canFire = dist < d.range * 0.92 && clear && turretDiff < d.tol * 4.5 && Math.abs(this.gunElevation) < 18;
       wantFire = canFire;
 
-      const near = 700, far = 1800;
-      if (dist > far) {
-        goalX = tg.x; goalY = tg.y; throttle = 0.9;
-      } else if (dist < near) {
-        goalX = this.x - dx; goalY = this.y - dy; throttle = -0.75;
+      /* Déplacement selon la tactique */
+      if (this._tactic === "flank" && this._role === "flanker" && tac && tac.outnumbering) {
+        /* Flanking : contourner l'ennemi pour l'attaquer par l'arrière */
+        if (!this._flankPos || Math.hypot(this._flankPos.x - this.x, this._flankPos.y - this.y) < 120) {
+          this._flankPos = getFlankPos(this, tg);
+        }
+        if (this._flankPos) {
+          goalX = this._flankPos.x; goalY = this._flankPos.y;
+          const fDist = Math.hypot(goalX - this.x, goalY - this.y);
+          if (fDist > 500) throttle = 0.9;
+          else if (fDist < 300) throttle = 0.35;
+          else throttle = 0.6;
+        } else {
+          goalX = tg.x; goalY = tg.y; throttle = dist > 1800 ? 0.9 : 0.5;
+        }
+      } else if (this._tactic === "brawler" || (this._tactic === "front" && this._role === "brawler")) {
+        /* Frontal : se présenter de face (angulation du blindage) et avancer */
+        const faceAng = getHullFaceAngle(this, tg.x, tg.y);
+        goalX = tg.x; goalY = tg.y;
+        if (dist > 1200) throttle = 0.9;
+        else if (dist < 500) { goalX = this.x - dx * 0.5; goalY = this.y - dy * 0.5; throttle = -0.5; }
+        else throttle = 0.7;
+        /* Angulation : forcer l'orientation du hull vers l'ennemi */
+        this._forceHullFace = faceAng;
+      } else if (this._tactic === "support" && this._role === "support") {
+        /* Support : garder la distance, viser les points faibles */
+        if (dist > 1400) { goalX = tg.x; goalY = tg.y; throttle = 0.9; }
+        else if (dist < 700) { goalX = this.x - dx; goalY = this.y - dy; throttle = -0.6; }
+        else { goalX = this.x; goalY = this.y; throttle = 0.2; }
       } else {
-        if (--this._strafeT <= 0) { this._strafeT = 90 + Math.random() * 180; this._strafe *= -1; }
-        const orbit = 420;
-        goalX = this.x + (-dy / dist) * orbit * this._strafe + dx * 0.25;
-        goalY = this.y + (dx / dist) * orbit * this._strafe + dy * 0.25;
-        throttle = 0.75;
+        /* Assaut par défaut : comportement standard amélioré */
+        const near = 700, far = 1800;
+        if (dist > far) { goalX = tg.x; goalY = tg.y; throttle = 0.9; }
+        else if (dist < near) { goalX = this.x - dx; goalY = this.y - dy; throttle = -0.75; }
+        else {
+          if (--this._strafeT <= 0) { this._strafeT = 90 + Math.random() * 180; this._strafe *= -1; }
+          const orbit = 420;
+          goalX = this.x + (-dy / dist) * orbit * this._strafe + dx * 0.25;
+          goalY = this.y + (dx / dist) * orbit * this._strafe + dy * 0.25;
+          throttle = 0.75;
+        }
       }
     } else {
+      /* Pas de cible : patrouille ou dernier point connu */
       const o = bh === "patrol" ? patrolGoal(this) : (this._lastSeen && this._lastSeen.t < 600 ? this._lastSeen : objectiveFor(this));
       if (this._lastSeen) this._lastSeen.t += 1;
       goalX = o.x; goalY = o.y;
@@ -297,48 +427,72 @@ function createBotAI(bot) {
       else throttle = 0.55;
     }
 
-    if (bh === "static_fire") {                  // immobile mais vise et tire
-      this.drive(0, 0);
-      if (wantFire && this.reload <= 0) this.fire();
-      return;
-    }
-    if (this._reverseT > 0) {
-      this._reverseT--;
-      this.drive(-0.8, this._rev || 1);
-    } else {
-      let ang = Math.atan2(goalX - this.x, -(goalY - this.y));
-      const fw = throttle >= 0 ? 1 : -1; const m = this.collideMargin + 8;
-      const probe = (dist, off) => {
-        const a = this.alphaTank + off;
-        return obstacleBlocksPoint(this.x + Math.sin(a) * dist * fw, this.y - Math.cos(a) * dist * fw, m);
-      };
-      let avoid = 0;
-      if (probe(95, 0) || probe(170, 0)) avoid = probe(110, 0.7) ? (probe(110, -0.7) ? 1 : -1) : 1;
-      else if (probe(95, 0.7)) avoid = -1; else if (probe(95, -0.7)) avoid = 1;
-      if (throttle < 0) ang = wrapAngle(ang + Math.PI);
-      const diff = wrapAngle(ang - this.alphaTank);
-      let steer = clamp(diff * 2.2, -1, 1);
-      if (avoid) { steer = avoid; throttle = Math.min(throttle, 0.45); }
-      const fwdFactor = Math.abs(diff) > 1.1 && throttle > 0 ? 0.3 : 1;
-      this.drive(throttle * fwdFactor * d.speed, steer);
-
-      if (this.age_ === undefined) this.age_ = 0; this.age_++;
-      if (this.age_ % 60 === 0) {
-        const moved = Math.hypot(this.x - this._lastPos.x, this.y - this._lastPos.y);
-        if (moved < 12 && throttle > 0.2) {
-          this._stuck++;
-          if (this._stuck >= 1) {
-            this._reverseT = 50 + Math.random() * 70;
-            this._rev = Math.random() < 0.5 ? 1 : -1;
-            this._stuck = 0;
-          }
-        } else this._stuck = 0;
-        this._lastPos = { x: this.x, y: this.y };
+    /* ── Application de l'angulation du blindage ── */
+    if (this._tactic === "brawler" || this._tactic === "front") {
+      const faceAng = this._forceHullFace || getHullFaceAngle(this, goalX, goalY);
+      const hullDiff = wrapAngle(faceAng - this.alphaTank);
+      /* Priorité à l'orientation du hull si on est face à l'ennemi */
+      if (Math.abs(hullDiff) > 0.5) {
+        this.drive(0.15, clamp(hullDiff * 1.6, -1, 1));
+      } else {
+        /* Déplacement vers l'objectif */
+        moveTowards(this, goalX, goalY, throttle, d);
       }
+    } else {
+      moveTowards(this, goalX, goalY, throttle, d);
     }
 
     if (wantFire && this.reload <= 0) this.fire();
   };
+
+  /* Sous-fonction : déplacement vers un objectif avec évitement d'obstacles */
+  function moveTowards(bot, gx, gy, throttle, dd) {
+    if (bot._reverseT > 0) {
+      bot._reverseT--;
+      bot.drive(-0.8, bot._rev || 1);
+      return;
+    }
+    let ang = Math.atan2(gx - bot.x, -(gy - bot.y));
+    const fw = throttle >= 0 ? 1 : -1; const m = bot.collideMargin + 8;
+    const probe = (dist, off) => {
+      const a = bot.alphaTank + off;
+      return obstacleBlocksPoint(bot.x + Math.sin(a) * dist * fw, bot.y - Math.cos(a) * dist * fw, m);
+    };
+    let avoid = 0;
+    if (probe(95, 0) || probe(170, 0)) avoid = probe(110, 0.7) ? (probe(110, -0.7) ? 1 : -1) : 1;
+    else if (probe(95, 0.7)) avoid = -1; else if (probe(95, -0.7)) avoid = 1;
+    if (throttle < 0) ang = wrapAngle(ang + Math.PI);
+    const diff = wrapAngle(ang - bot.alphaTank);
+    let steer = clamp(diff * 2.2, -1, 1);
+    if (avoid) { steer = avoid; throttle = Math.min(throttle, 0.45); }
+    const fwdFactor = Math.abs(diff) > 1.1 && throttle > 0 ? 0.3 : 1;
+    bot.drive(throttle * fwdFactor * dd.speed, steer);
+
+    if (bot.age_ === undefined) bot.age_ = 0; bot.age_++;
+    if (bot.age_ % 60 === 0) {
+      const moved = Math.hypot(bot.x - bot._lastPos.x, bot.y - bot._lastPos.y);
+      if (moved < 12 && throttle > 0.2) {
+        bot._stuck++;
+        if (bot._stuck >= 1) {
+          bot._reverseT = 50 + Math.random() * 70;
+          bot._rev = Math.random() < 0.5 ? 1 : -1;
+          bot._stuck = 0;
+        }
+      } else bot._stuck = 0;
+      bot._lastPos = { x: bot.x, y: bot.y };
+    }
+  }
+
+  /* Sous-fonction : choisir la tactique selon le rôle et la situation */
+  function chooseTactic(bot, tac) {
+    const role = bot._role;
+    if (tac.outnumbered && role === "flanker") return "flank";
+    if (tac.outnumbering && role === "brawler") return "brawler";
+    if (tac.outnumbering && role === "flanker") return "flank";
+    if (role === "support") return "support";
+    if (role === "flanker" && tac.enemies >= 2 && tac.allies >= 1) return "flank";
+    return "front";
+  }
 }
 
 /* ───────────── Fin de partie & récompenses ───────────── */
