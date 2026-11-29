@@ -311,15 +311,12 @@ const Dmg = (function () {
         const w = walkSolid(ctx, entry, d, E, Math.min(delay, tEnv + 0.2));
         const stopT = Math.min(w.t, delay);
         ctx.segs.push({ a: entry, b: add(entry, d, Math.min(stopT, tEnv)), k: "path" });
-        if (!ctx.detonated && delay > tEnv && w.E > 0) {
-          ctx.notes.push("Obus ressorti avant l'explosion"); endPt = add(entry, d, tEnv);
-          const exit = add(entry, d, tEnv + 0.05); ctx.exit = exit;
-          burst(ctx, ctx.exit, 4 + Math.round(cal * 0.05), 1.2 + cal * 0.02, d, 0, 0.6);
-        } else {
-          const p = add(entry, d, Math.min(stopT, tEnv)); endPt = p; ctx.burstAt = p;
-          burst(ctx, p, 16 + Math.round(cal * 0.5), 2.2 + cal * 0.025, d, 0.6, 0);
-          ctx.notes.push("Explosion interne");
-        }
+        // Un obus APHE/APCBC armé perce et explore TOUJOURS à l'intérieur, jamais avant d'avoir explosé.
+        // Si le délai dépasse l'épaisseur, il explose juste à la sortie (encore dans la plaque).
+        const burstPt = delay > tEnv ? add(entry, d, tEnv) : add(entry, d, Math.min(stopT, tEnv));
+        endPt = burstPt; ctx.burstAt = burstPt;
+        burst(ctx, burstPt, 16 + Math.round(cal * 0.5), 2.2 + cal * 0.025, d, 0.6, 0);
+        ctx.notes.push(delay > tEnv ? "Explosion à la sortie" : "Explosion interne");
       }
       burst(ctx, entry, 3, 1.2, d, 0, 0.5);
     } else {
