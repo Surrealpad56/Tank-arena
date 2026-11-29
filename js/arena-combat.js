@@ -463,6 +463,12 @@ function createBotAI(bot) {
       bot.drive(-0.8, bot._rev || 1);
       return;
     }
+    const distToGoal = Math.hypot(gx - bot.x, gy - bot.y);
+    // Arrêt complet quand on est très proche de l'objectif (pas de glissade infinie)
+    if (distToGoal < 60) {
+      bot.drive(0, 0);
+      return;
+    }
     let ang = Math.atan2(gx - bot.x, -(gy - bot.y));
     const fw = throttle >= 0 ? 1 : -1; const m = bot.collideMargin + 8;
     const probe = (dist, off) => {
