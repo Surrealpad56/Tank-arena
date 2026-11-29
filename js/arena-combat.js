@@ -429,14 +429,25 @@ function createBotAI(bot) {
 
     /* ── Application de l'angulation du blindage ── */
     if (this._tactic === "brawler" || this._tactic === "front") {
-      const faceAng = this._forceHullFace || getHullFaceAngle(this, goalX, goalY);
-      const hullDiff = wrapAngle(faceAng - this.alphaTank);
-      /* Priorité à l'orientation du hull si on est face à l'ennemi */
-      if (Math.abs(hullDiff) > 0.5) {
-        this.drive(0.15, clamp(hullDiff * 1.6, -1, 1));
-      } else {
-        /* Déplacement vers l'objectif */
+      const P = this.profile || {};
+      /* Les chars casemate (canon solidaire du hull) restent face à l'ennemi
+         pour pouvoir tirer ; pas d'angulation pour eux. */
+      if (P.casemate) {
         moveTowards(this, goalX, goalY, throttle, d);
+      } else {
+        /* Présenter le hull à 30-45° (0.52-0.78 rad) de l'ennemi pour augmenter
+           le blindage effectif par inclinaison des plaques. */
+        const baseAng = this._forceHullFace || getHullFaceAngle(this, goalX, goalY);
+        const angOffset = (this._strafe > 0 ? 0.6 : -0.6) + (Math.random() - 0.5) * 0.2; // ~30-45°
+        const faceAng = baseAng + angOffset;
+        const hullDiff = wrapAngle(faceAng - this.alphaTank);
+        /* Priorité à l'orientation du hull si on est face à l'ennemi */
+        if (Math.abs(hullDiff) > 0.5) {
+          this.drive(0.15, clamp(hullDiff * 1.6, -1, 1));
+        } else {
+          /* Déplacement vers l'objectif */
+          moveTowards(this, goalX, goalY, throttle, d);
+        }
       }
     } else {
       moveTowards(this, goalX, goalY, throttle, d);
