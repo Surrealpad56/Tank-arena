@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "spd", "gear", "rpm", "dmg-out", "dmg-out-val", "foe", "foe-cv", "foe-name", "foe-crew", "repair-mark", "rm-time", "rm-mod", "rm-fill", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "dmg-out", "dmg-out-val", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -252,6 +252,17 @@ const HUD = (function () {
       setLight("light-fireout", !fireOn); // vert = pas d'incendie, rouge = incendie
       const fireDot = el["light-fireout"]?.querySelector(".light-dot");
       if (fireDot) fireDot.classList.toggle("blink", fireOn);
+
+      // Réparation en cours
+      if (t._repairing && t._repairQueue && t._repairQueue.length > 0) {
+        const secs = Math.ceil(Math.max(0, t._repairTimer) / 60);
+        const current = t._repairQueue[0];
+        el["repair-status"].classList.remove("hidden");
+        el["repair-time"].textContent = secs;
+        el["repair-modules"].textContent = (current ? current.label : "?") + " (" + t._repairQueue.length + " restant)";
+      } else {
+        el["repair-status"].classList.add("hidden");
+      }
     }
 
     drawOutgoingHistory();

@@ -457,6 +457,7 @@ class Tank extends Item {
     }
     if (this.reload > 0) this.reload--;
     Dmg.tick(this); if (this.destroyed) return;
+    this.updateRepair();
     this._aimStep();
 
     this.recoilOffset *= 0.82;
@@ -658,7 +659,7 @@ class Tank extends Item {
     this.gear = g;
   }
   move(dir = 1) {
-    if (!this.modules.engine || this.engineHealth <= 0) return;
+    if (!this.modules.engine || this.engineHealth <= 0 || !this.modules.crew.driver) return;
     if (dir > 0) {
       this._autoGear(1);
       if (this.gear <= 0) this.gear = 1;
@@ -671,21 +672,72 @@ class Tank extends Item {
       }
     }
   }
-  rotate(dir) { this._steerIn += dir; }
-  repair() {
-    if (Math.abs(this.speed) > 0.3) { this._repairTimer = 0; return; }
-    this._repairTimer++;
-    if (this._repairTimer % 60 === 0) addDamageEvent(" ", "Réparation… " + Math.floor(this._repairTimer / 60) + " s / 3 s");
-    if (this._repairTimer >= 180) {
-      this._repairTimer = 0;
-      if (!this.modules.trackLeft) { this.modules.trackLeft = true; addDamageEvent("track", "Chenille gauche réparée"); }
-      else if (!this.modules.trackRight) { this.modules.trackRight = true; addDamageEvent("track", "Chenille droite réparée"); }
-      else { const r = Dmg.repairStep(this); addDamageEvent("track", r || "Rien à réparer"); }
+  rotate(dir) {
+    if (!this.modules.engine || this.engineHealth <= 0 || !this.modules.crew.driver) return;
+    this._steerIn += dir;
+  }
+  /* Construit la file de modules à réparer (tous ceux dont hp < 1 et present) */
+  _buildRepairQueue() {
+    if (!this.int) return [];
+    const queue = [];
+    for (const m of this.int.mods) {
+      if (m.present && m.hp > 0 && m.hp < 0.999) queue.push(m);
     }
+    // Ordre de priorité : équipage vital, puis arme, puis mouvement, puis autres
+    const prio = { commander: 0, gunner: 1, loader: 2, driver: 3, breech: 4, engine: 5, trans: 6, ring: 7, fuelL: 8, fuelR: 9, rackH: 10, rackH2: 10, rackT: 10, rackT2: 10 };
+    queue.sort((a, b) => (prio[a.role || a.id] || 99) - (prio[b.role || b.id] || 99));
+    return queue;
+  }
+
+  /* Gère le compte à rebours de réparation (appelé dans live(), 1 fois par tick ≈ 60 Hz) */
+  updateRepair() {
+    if (!this._repairing || !this._repairQueue || this._repairQueue.length === 0) {
+      this._repairing = false;
+      this._repairQueue = [];
+      this._repairTimer = 0;
+      return;
+    }
+    // Si le char bouge ou est détruit, on interrompt
+    if (this.destroyed || Math.abs(this.speed) > 0.3) {
+      this._repairing = false;
+      this._repairTimer = 0;
+      addDamageEvent(" ", "Réparation interrompue");
+      return;
+    }
+    this._repairTimer--; // 1 frame par tick
+    // Répare le module courant quand son temps est écoulé
+    while (this._repairTimer <= 0 && this._repairQueue.length > 0) {
+      const m = this._repairQueue[0];
+      this._repairTimer += m.repairTime * 60; // temps du module suivant (en frames)
+      m.hp = 1;
+      Dmg.sync(this);
+      addDamageEvent(" ", m.label + " réparé");
+      this._repairQueue.shift();
+    }
+    // Nettoie les modules déjà réparés ou détruits entre-temps
+    this._repairQueue = this._repairQueue.filter(m => m.present && m.hp > 0 && m.hp < 0.999);
+  }
+
+  /* Démarre la réparation (appelé une fois par appui sur R) */
+  repair() {
+    if (this.destroyed || Math.abs(this.speed) > 0.3) return;
+    if (!this.int) return;
+    // Détruit les modules déjà réparés de la file existante
+    if (this._repairQueue) this._repairQueue = this._repairQueue.filter(m => m.present && m.hp > 0 && m.hp < 0.999);
+    // Reconstruit la file si vide ou si de nouveaux dégâts
+    if (!this._repairQueue || this._repairQueue.length === 0) {
+      this._repairQueue = this._buildRepairQueue();
+    }
+    if (this._repairQueue.length === 0) return;
+    this._repairing = true;
+    if (this._repairTimer <= 0) {
+      this._repairTimer = this._repairQueue.reduce((sum, m) => sum + m.repairTime, 0) * 60;
+    }
+    addDamageEvent(" ", "Réparation en cours… " + this._repairQueue.length + " module(s)");
   }
   /* Le canon est-il aligné (écart en radians) sur l'azimut demandé ? */
   fire() {
-    if (this.destroyed || !this.modules.canon || this.reload > 0 || this.crewAlive <= 0) return false;
+    if (this.destroyed || !this.modules.canon || this.reload > 0 || this.crewAlive <= 0 || !this.modules.crew.gunner) return false;
     const data = getAmmoData(this.currentAmmo, this._tankModules);
     const baseSec = this._tankModules.reloadSec || (4 + data.caliber * 0.045);
     const loaderP = this.modules.crew.loader ? 1 : 2.5;
