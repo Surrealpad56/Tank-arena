@@ -349,7 +349,7 @@ function persistMatchResults(win, reason) {
   const free = mode === "sandbox" || mode === "test";
   if (free) note = "L'entraînement ne rapporte pas d'XP.";
   else {
-    const part = 100, killsXp = battleStats.kills * 150, dmgXp = Math.round(battleStats.damageDealt * 0.5), winXp = win ? 500 : 0;
+    const part = 100, killsXp = battleStats.kills * 100, dmgXp = Math.round(battleStats.damageDealt * 0.4), winXp = win ? 200 : 0;
     const diffMult = mode === "skirmish" || mode === "campaign" ? ({ easy: 0.7, normal: 1, hard: 1.4 }[ARENA_CFG.difficulty] || 1) : 1;
     xpGain = Math.round((part + killsXp + dmgXp + winXp) * diffMult);
     note = `Participation ${part} · éliminations ${killsXp} · dégâts ${dmgXp}` + (win ? ` · victoire ${winXp}` : "") + (diffMult !== 1 ? ` · difficulté ×${diffMult}` : "");
