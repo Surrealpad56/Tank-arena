@@ -8,7 +8,7 @@ console.log("[TankArena] chargement : arena-camera.js");
 const Cam = (function () {
   const C = {
     yaw: 0, pitch: -0.18, dist: 13, distTarget: 13, sniper: false, shakeAmt: 0,
-    fovBase: 70, fovSniper: 16, pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0),
+    fovBase: 70, fovSniper: 16, fovSniperCur: 16, pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0),
     aim: { x: 0, y: 0, z: 0, dist: 300, kind: "none", target: null }, locked: false,
     _fov: 70
   };
@@ -27,7 +27,15 @@ const Cam = (function () {
     C.pitch += dy * sens * (Settings.get("invertY") ? 1 : -1);
     C.pitch = clamp(C.pitch, C.sniper ? -0.35 : -0.75, C.sniper ? 0.5 : 0.62);
   };
-  C.zoom = function (d) { C.distTarget = clamp(C.distTarget + d, 5.5, 28); };
+  C.zoom = function (d) {
+    if (C.sniper) {
+      // En mode visée : la molette zoome le réticule (changement de FOV)
+      C.fovSniperCur = clamp(C.fovSniperCur + d * 2, 6, 40);
+      if (typeof HUD !== "undefined" && HUD.buildScope) HUD.buildScope();
+    } else {
+      C.distTarget = clamp(C.distTarget + d, 5.5, 28);
+    }
+  };
   C.setSniper = function (on) {
     if (on === C.sniper || !localTank || localTank.destroyed) return;
     C.sniper = on;
@@ -35,6 +43,7 @@ const Cam = (function () {
     document.getElementById("scope").classList.toggle("hidden", !on);
     if (on && window.HUD && HUD.buildScope) HUD.buildScope();
     document.getElementById("aim").style.opacity = on ? 0.0 : 1;
+    if (on) C.fovSniperCur = C.fovSniper; // réinitialiser le zoom à l'entrée en visée
   };
 
   /* Prédicat « point solide » en pixels de sim — renvoie le type d'obstacle ou null */
@@ -119,7 +128,7 @@ const Cam = (function () {
 
   C.update = function (dt, cam) {
     const t = localTank, P = t.profile;
-    C._fov += ((C.sniper ? C.fovSniper : C.fovBase) - C._fov) * Math.min(1, dt * 12);
+    C._fov += ((C.sniper ? C.fovSniperCur : C.fovBase) - C._fov) * Math.min(1, dt * 12);
     cam.fov = C._fov; cam.updateProjectionMatrix();
     const cp = Math.cos(C.pitch);
     C.dir.set(cp * Math.cos(C.yaw), Math.sin(C.pitch), cp * Math.sin(C.yaw));
