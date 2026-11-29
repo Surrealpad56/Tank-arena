@@ -287,7 +287,35 @@
     if (p.type === "sphere") h += fchk("Demi-sphère (dôme)", "params.half");
     if (p.type === "wedge") h += fsel("Pente vers", "params.dir", [[1, "l'avant (haut devant)"], [-1, "l'arrière (haut derrière)"]], true);
     if (p.type === "prism") h += fnum("Rétrécir le haut", "params.topW", 0.01, 0.3, 1.2) + fnum("Rétrécir l'avant", "params.frontW", 0.01, 0.3, 1.2) + `<div class="muted" style="margin:6px 0 3px">Profil de côté (avant à droite) · glisser un point · double-clic : ajouter · Maj+clic : supprimer</div><canvas id="prof" width="296" height="130"></canvas>${fsel("Profil prêt à l'emploi", "_prof", [["", "— choisir —"], ...Object.keys(TD.PROFILES).map(k => [k, { classic: "Classique", sloped: "Profilé (glacis long)", boxy: "Cubique (lourd)", modern: "Moderne" }[k]])])}`;
-    if (p.type === "tracks") h += fnum("Longueur", "params.len", 0.05, 1) + fnum("Hauteur", "params.h", 0.05, 0.3) + fnum("Largeur", "params.w", 0.01, 0.15) + fnum("Rayon galets", "params.wr", 0.01, 0.1) + fnum("Nb galets", "params.nw", 1, 2, 14) + fchk("Garde-boue", "params.fender") + fchk("Jupe latérale", "params.skirt") + `<div class="muted">Toujours symétrique. Position Z = écart au centre.</div>`;
+    if (p.type === "tracks") {
+      const P = p.params || {};
+      if (!Array.isArray(P.road)) P.road = null;
+      h += fnum("Longueur", "params.len", 0.05, 1) + fnum("Hauteur", "params.h", 0.05, 0.3) + fnum("Largeur", "params.w", 0.01, 0.15);
+      h += fnum("Rayon défaut", "params.wr", 0.01, 0.1) + fnum("Nb (gén.)", "params.nw", 1, 2, 16);
+      h += fnum("Barbotin R", "params.sprocketR", 0.01, 0.05) + fnum("Poulie R", "params.idlerR", 0.01, 0.05);
+      h += fchk("Garde-boue", "params.fender") + fchk("Jupe latérale", "params.skirt");
+      h += `<div class="btnrow" style="margin-top:8px;flex-wrap:wrap;gap:4px">
+        <button class="btn sm" data-a="tracks-gen" data-v="even">Générer alignés</button>
+        <button class="btn sm primary" data-a="tracks-gen" data-v="tiger">Style Tiger</button>
+        <button class="btn sm" data-a="tracks-add">+ Galet</button>
+        <button class="btn sm" data-a="tracks-clear">Liste auto</button>
+      </div>`;
+      if (Array.isArray(P.road) && P.road.length) {
+        h += `<h4 style="margin-top:10px">Galets individuels (${P.road.length})</h4>
+          <div class="muted" style="margin-bottom:6px">x le long de la chenille, y hauteur, r rayon (m). Tailles et positions libres.</div>`;
+        P.road.forEach((rw, i) => {
+          h += `<div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:4px;align-items:end;margin-bottom:4px;padding:4px;border:1px solid var(--line)">
+            <label class="f">x<input type="number" data-road="${i}" data-f="x" step="0.01" value="${fmt(rw.x)}"></label>
+            <label class="f">y<input type="number" data-road="${i}" data-f="y" step="0.01" value="${fmt(rw.y)}"></label>
+            <label class="f">r<input type="number" data-road="${i}" data-f="r" step="0.01" min="0.03" value="${fmt(rw.r)}"></label>
+            <button class="btn sm" data-a="tracks-del" data-v="${i}" title="Supprimer">×</button>
+          </div>`;
+        });
+      } else {
+        h += `<div class="muted" style="margin-top:8px">Mode auto : galets alignés (nw × wr). Utilise « Style Tiger » pour des galets de tailles alternées non strictement alignés.</div>`;
+      }
+      h += `<div class="muted" style="margin-top:6px">Toujours symétrique (Z = écart au centre).</div>`;
+    }
     if (p.type === "gun") h += fnum("Longueur", "params.len", 0.05, 0.5) + fnum("Rayon", "params.r", 0.005, 0.02) + fnum("Effilement", "params.taper", 0.01, 0.4, 1.2) + fsel("Frein de bouche", "params.brake", [["none", "Aucun"], ["muzzle", "Embout simple"], ["single", "Simple chambre"], ["double", "Double chambre"], ["tbrake", "En T (Patton)"], ["slotted", "À fentes"]]) + fchk("Évacuateur de fumées", "params.evac") + fchk("Manchon thermique", "params.sleeve");
     h += `<h4>Matière</h4>`;
     if (p.type !== "tracks") h += fchk("Peinture du char", "paint", true);
@@ -298,6 +326,16 @@
     h += `<div class="btnrow"><button class="btn sm" data-a="dup" data-id="${p.id}">Dupliquer</button><button class="btn sm" data-a="zero" data-id="${p.id}">Centrer Z</button><button class="btn sm" data-a="rot0" data-id="${p.id}">Rotation 0</button><button class="btn sm danger" data-a="del" data-id="${p.id}">Supprimer</button></div>`;
     el.innerHTML = h;
     if (p.type === "prism") { drawProf(); profEvents(); }
+    if (p.type === "tracks") {
+      el.querySelectorAll("[data-road]").forEach(inp => {
+        inp.onchange = () => {
+          const i = +inp.dataset.road, f = inp.dataset.f;
+          if (!p.params.road) return;
+          p.params.road[i][f] = +inp.value;
+          touch(true); needRebuild = true;
+        };
+      });
+    }
   }
 
   /* éditeur de profil (polygone vu de côté) */
@@ -341,6 +379,31 @@
 
   /* ───────────── Actions ───────────── */
   const A = {
+    "tracks-gen": d => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      const P = p.params, mode = d.v === "tiger" ? "tiger" : "even";
+      P.road = TD.makeRoadWheels(P.len || 5.5, P.h || 1, mode, P.nw || 8, P.wr);
+      if (mode === "tiger") { P.nw = P.road.length; }
+      touch(true); needRebuild = true; renderRight();
+    },
+    "tracks-add": () => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      const P = p.params;
+      if (!Array.isArray(P.road)) P.road = TD.makeRoadWheels(P.len || 5.5, P.h || 1, "even", P.nw || 6, P.wr);
+      const last = P.road[P.road.length - 1] || { x: 0, y: 0, r: P.wr || 0.25 };
+      P.road.push({ x: last.x + 0.35, y: last.y, r: last.r });
+      touch(true); needRebuild = true; renderRight();
+    },
+    "tracks-del": d => {
+      const p = selPart(); if (!p || p.type !== "tracks" || !p.params.road) return;
+      p.params.road.splice(+d.v, 1);
+      if (!p.params.road.length) p.params.road = null;
+      touch(true); needRebuild = true; renderRight();
+    },
+    "tracks-clear": () => {
+      const p = selPart(); if (!p || p.type !== "tracks") return;
+      p.params.road = null; touch(true); needRebuild = true; renderRight();
+    },
     tab: d => { S.tab = d.v; renderLeft(); }, sel: d => select(d.id), hide: (d, b, e) => { e.stopPropagation(); const p = S.design.parts.find(x => x.id === d.id); p.hidden = !p.hidden; touch(true); renderLeft(); },
     dup: (d, b, e) => { e.stopPropagation(); duplicate(d.id); }, del: (d, b, e) => { e.stopPropagation(); remove(d.id); },
     add: d => newPrimitive(d.v), addgrp: d => { S.addGrp = d.v; renderLeft(); },

@@ -130,7 +130,27 @@ const TankGeometry = {
 function resolveShellImpact(target, shell, hit, hitPos) {
   const P = target.profile, mods = target._tankModules || {};
   const armor = target.armor || {}, ta = target.trackArmor || { front: 15, side: 18, rear: 15 };
-  const gP = k => { const p = armor[k]; if (!p) return { thickness: 30, angle: 0 }; if (typeof p === "object" && "thickness" in p) return p; return { thickness: p, angle: 0 }; };
+  /* Blindage multi-plaques : {thickness,angle} ou {plates:[{name,thickness,angle,u0,u1,v0,v1}]}.
+     u latéral 0..1, v hauteur 0..1 sur la face. */
+  const pickPlate = (faceDef, u, v) => {
+    if (faceDef == null) return { thickness: 30, angle: 0, name: null };
+    if (typeof faceDef === "number") return { thickness: faceDef, angle: 0, name: null };
+    if (Array.isArray(faceDef.plates) && faceDef.plates.length) {
+      const uu = clamp(u, 0, 1), vv = clamp(v, 0, 1);
+      for (const pl of faceDef.plates) {
+        const u0 = pl.u0 != null ? pl.u0 : 0, u1 = pl.u1 != null ? pl.u1 : 1;
+        const v0 = pl.v0 != null ? pl.v0 : 0, v1 = pl.v1 != null ? pl.v1 : 1;
+        if (uu >= u0 && uu <= u1 && vv >= v0 && vv <= v1)
+          return { thickness: +pl.thickness || 30, angle: +pl.angle || 0, name: pl.name || null };
+      }
+      const pl = faceDef.plates[0];
+      return { thickness: +pl.thickness || 30, angle: +pl.angle || 0, name: pl.name || null };
+    }
+    if (typeof faceDef === "object" && "thickness" in faceDef)
+      return { thickness: +faceDef.thickness || 30, angle: +faceDef.angle || 0, name: faceDef.name || null };
+    return { thickness: 30, angle: 0, name: null };
+  };
+  const gP = (k, u, v) => pickPlate(armor[k], u == null ? 0.5 : u, v == null ? 0.5 : v);
 
   // direction du projectile dans le repère du corps touché
   const sp = Math.hypot(shell.vx, shell.vy, shell.vz) || 1;
@@ -155,20 +175,35 @@ function resolveShellImpact(target, shell, hit, hitPos) {
   const vsign = dl[axis];
   if (axis === "x") face = vsign < 0 ? "avant" : "arriere"; else if (axis === "z") face = "flanc"; else face = "toit";
   const ratio = hit.ly / Math.max(0.01, hit.hy);
+  /* Coordonnées normalisées sur la face (u latéral, v hauteur) pour choisir la plaque. */
+  const uFace = clamp((hit.lz / Math.max(0.01, hit.hz)) * 0.5 + 0.5, 0, 1);
+  const vFace = clamp(hit.ly / Math.max(0.01, hit.hy), 0, 1);
   if (hit.part === "turret") {
     zone = face === "toit" ? "tourelle_toit" : "tourelle";
-    const base = face === "avant" ? gP("turretFront") : face === "flanc" ? gP("turretSide") : gP("turretRear");
-    plate = face === "toit" ? { thickness: Math.max(10, gP("turretRear").thickness * 0.45), angle: 0 } : base;
+    if (face === "toit") {
+      const base = gP("turretRoof", uFace, vFace);
+      plate = base.thickness ? base : { thickness: Math.max(10, gP("turretRear").thickness * 0.45), angle: 0 };
+    } else {
+      const key = face === "avant" ? "turretFront" : face === "flanc" ? "turretSide" : "turretRear";
+      plate = gP(key, uFace, vFace);
+    }
   } else {
-    if (face === "toit") { zone = "coque_haute"; plate = { thickness: Math.max(10, gP("hullRear").thickness * 0.5), angle: 0 }; }
-    else if (face === "flanc" && hit.ly < Math.min(P.trackH + 0.1, P.hullTop * 0.55) && Math.abs(hit.lz) > P.W * 0.28) {
-      zone = "chenilles"; plate = { thickness: ta.side, angle: 0 };
+    if (face === "toit") {
+      zone = "coque_haute";
+      const base = gP("hullRoof", uFace, vFace);
+      plate = base.thickness ? base : { thickness: Math.max(10, gP("hullRear").thickness * 0.5), angle: 0 };
+    } else if (face === "flanc" && hit.ly < Math.min(P.trackH + 0.1, P.hullTop * 0.55) && Math.abs(hit.lz) > P.W * 0.28) {
+      zone = "chenilles"; plate = { thickness: ta.side, angle: 0, name: "Chenille" };
     } else {
       zone = ratio > 0.62 ? "coque_haute" : ratio > 0.3 ? "coque_centre" : "coque_basse";
-      const base = face === "avant" ? gP("hullFront") : face === "flanc" ? gP("hullSide") : gP("hullRear");
-      const k = zone === "coque_basse" ? (face === "avant" ? 0.8 : face === "flanc" ? 0.75 : 0.9) : 1;
-      plate = { thickness: base.thickness * k, angle: base.angle || 0 };
-      if (zone === "chenilles") plate = { thickness: ta.side, angle: 0 };
+      const key = face === "avant" ? "hullFront" : face === "flanc" ? "hullSide" : "hullRear";
+      plate = gP(key, uFace, vFace);
+      /* Si une seule plaque simple (pas de plates[]), conserver l’ancienne variation basse de caisse. */
+      const raw = armor[key];
+      if (raw && !Array.isArray(raw.plates) && zone === "coque_basse") {
+        const k = face === "avant" ? 0.8 : face === "flanc" ? 0.75 : 0.9;
+        plate = { thickness: plate.thickness * k, angle: plate.angle || 0, name: plate.name };
+      }
     }
   }
   // point et direction d'entrée dans le REPÈRE COQUE (mètres), pour les dégâts internes
@@ -340,7 +375,10 @@ class Tank extends Item {
     this.aimTarget = null;
     this.wreckTimer = 0; this.dustTimer = 0;
 
-    const maxMs = (this._tankModules.speed || 40) / 3.6, revMs = Math.abs(this._tankModules.reverseSpeed || -6) / 3.6;
+    const maxMs = (this._tankModules.speed || 40) / 3.6;
+    const revKmhData = Math.abs(this._tankModules.reverseSpeed || 0);
+    const revKmh = Math.max(12, Math.min(maxMs * 3.6 * 0.35, revKmhData > 0 && revKmhData < 80 ? Math.max(revKmhData, maxMs * 3.6 * 0.28) : maxMs * 3.6 * 0.3));
+    const revMs = revKmh / 3.6;
     const maxPxTick = maxMs * PIXELS_PER_METER * TICK_RATE, revPxTick = revMs * PIXELS_PER_METER * TICK_RATE;
     const weightT = this._tankModules.weightTons || this.profile.weightTons || 30;
     this._accInertia = Math.pow(weightT / 30, 0.55); this._rotInertia = Math.pow(weightT / 30, 0.65);
@@ -353,7 +391,7 @@ class Tank extends Item {
     this._yawT = clamp(0.5 * Math.sqrt(weightT / 30), 0.32, 1.1);                   // s pour atteindre cette rotation (inertie en lacet)
     this._steerIn = 0; this.lat = 0; this._flipT = 0; this._flipDir = 1; this._brk = 0; this._driven = false; this.accPitch = 0; this.accRoll = 0;
     this.maxPxTick = maxPxTick; this.revPxTick = revPxTick;
-    this.gearSpeed = { "-2": -revPxTick, "-1": -revPxTick * 0.5, "0": 0, "1": maxPxTick * 0.15, "2": maxPxTick * 0.30, "3": maxPxTick * 0.50, "4": maxPxTick * 0.68, "5": maxPxTick * 0.85, "6": maxPxTick };
+    this.gearSpeed = { "-2": -revPxTick, "-1": -revPxTick * 0.7, "0": 0, "1": maxPxTick * 0.15, "2": maxPxTick * 0.30, "3": maxPxTick * 0.50, "4": maxPxTick * 0.68, "5": maxPxTick * 0.85, "6": maxPxTick };
     this.maxTurretRad = degToRad(this._tankModules.turretRotSpeed ?? 15) * TICK_RATE;
     this.elevMin = this.profile.casemate ? -6 : (this.profile.cat === "heavy" ? -6 : -8);
     this.elevMax = this.profile.casemate ? 14 : (this.profile.cat === "td_heavy" ? 15 : 20);
@@ -590,17 +628,49 @@ class Tank extends Item {
   drive(throttle, steer) {
     this._steerIn += steer;
     if (!this.modules.engine || this.engineHealth <= 0) return;
-    this._throttle(throttle >= 0 ? this.maxPxTick * throttle : -this.revPxTick * -throttle);
+    if (throttle > 0.05) {
+      this._autoGear(1);
+      if (this.gear <= 0) this.gear = 1;
+      const cap = this.gearSpeed[String(this.gear)] || this.maxPxTick;
+      this._throttle(cap * Math.min(1, throttle));
+    } else if (throttle < -0.05) {
+      if (this.speed > 0.35) { this.brake(); return; }
+      this._autoGear(-1);
+      const cap = Math.abs(this.gearSpeed[String(this.gear)] || this.revPxTick);
+      this._throttle(-cap * Math.min(1, -throttle));
+    } else {
+      this._coast();
+    }
+  }
+  _autoGear(dir) {
+    if (dir < 0) {
+      this.gear = (this.speed < -this.revPxTick * 0.25) ? -2 : -1;
+      return;
+    }
+    if (Math.abs(this.speed) < 0.015) { if (this.gear < 0) this.gear = 0; return; }
+    const max = this.maxPxTick || 1, r = Math.abs(this.speed) / max;
+    /* Seuils avec hystérésis légère via arrondi. */
+    let g = 1;
+    if (r > 0.10) g = 2;
+    if (r > 0.22) g = 3;
+    if (r > 0.38) g = 4;
+    if (r > 0.55) g = 5;
+    if (r > 0.72) g = 6;
+    this.gear = g;
   }
   move(dir = 1) {
     if (!this.modules.engine || this.engineHealth <= 0 || !this.modules.crew.driver) return;
     if (dir > 0) {
+      this._autoGear(1);
       if (this.gear <= 0) this.gear = 1;
       this._throttle(this.gearSpeed[String(this.gear)] || 0);
-    } else if (Math.abs(this.speed) < 0.05) {
-      if (this.gear >= 0) this.gear = -1;
-      this._throttle(this.gearSpeed[String(this.gear)] || 0);
-    } else this.brake();
+    } else {
+      if (this.speed > 0.35) this.brake();
+      else {
+        this._autoGear(-1);
+        this._throttle(this.gearSpeed[String(this.gear)] || -this.revPxTick);
+      }
+    }
   }
   rotate(dir) {
     if (!this.modules.engine || this.engineHealth <= 0 || !this.modules.crew.driver) return;

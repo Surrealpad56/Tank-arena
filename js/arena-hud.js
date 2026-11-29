@@ -12,9 +12,9 @@ const HUD = (function () {
   let el = {}, markerPool = [], cpts = null;
 
   const KEYS = [
-    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Rapport −/+", "Q · E"], ["Frein", "Espace"],
+    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Frein", "Espace"],
     ["Orienter canon et caméra", "Souris"], ["Tirer", "Clic gauche"], ["Mode visée (lunette)", "Clic droit · V"], ["Distance de caméra", "Molette"],
-    ["Obus 1 / obus 2", "1 · 2"], ["Repérage actif", "T"], ["Réparer (à l'arrêt)", "R (maintenir)"], ["Carte agrandie", "M"],
+    ["Obus 1 / obus 2", "1 · 2"], ["Repérage actif", "T"], ["Réparer (à l'arrêt)", "R (appui)"], ["Carte agrandie", "M"],
     ["Pause / commandes", "Échap · H"], ...(ARENA_CFG.mode === "test" ? [["Réinitialiser l'essai", "K"]] : []), ["Verrouiller la souris", "Clic dans le jeu"]
   ];
 
@@ -161,10 +161,7 @@ const HUD = (function () {
       dead: r.detonated || false
     });
     if (incomingHits.length > DMG_MAX_IN) incomingHits.pop();
-    if (r.outcome === "penetration" || r.outcome === "blocked" || r.outcome === "ricochet" || r.outcome === "spall") {
-      const bearing = typeof r.dir === "number" ? r.dir : 0;
-      hitArrow(bearing, false);
-    }
+    // La flèche de direction est déjà affichée par H.event() (avec le vrai relèvement).
     if (r.detonated) feed("pen", `<b>Détonation de la soute !</b>`);
     else if (r.fire) feed("pen", `<b>Incendie déclenché</b>`);
     refreshDamageUI();
@@ -186,9 +183,31 @@ const HUD = (function () {
       kill: isKill
     });
     if (outgoingHits.length > DMG_MAX_OUT) outgoingHits.pop();
+    foe = { tank: t, r, until: performance.now() + FOE_SHOW_MS };
+    drawFoe();
     refreshDamageUI();
     hitMarker();
   };
+
+  /* Schéma du dernier char ennemi touché (haut gauche) : modules, équipage, trajectoire de l'obus.
+     Il reste affiché quelques secondes après le dernier impact et se met à jour en direct. */
+  const FOE_SHOW_MS = 8000;
+  let foe = null;
+  function drawFoe() {
+    const box = el.foe; if (!box || !el["foe-cv"]) return;
+    if (!foe) { box.classList.add("hidden"); return; }
+    const t = foe.tank;
+    if (!t || !t.int || performance.now() > foe.until) { foe = null; box.classList.add("hidden"); return; }
+    box.classList.remove("hidden"); box.classList.toggle("dead", !!t.destroyed);
+    el["foe-name"].textContent = t._playerName || t._tankKey || "Ennemi";
+    let crew = "";
+    try { crew = "👤 " + Dmg.crewAlive(t) + "/" + Dmg.crewTotal(t); } catch (e) { }
+    el["foe-crew"].textContent = crew;
+    try {
+      const r = foe.r && Array.isArray(foe.r.segs) ? foe.r : null;
+      Dmg.drawTank(el["foe-cv"].getContext("2d"), 260, 150, t, r, true);
+    } catch (e) { console.error("[HUD] schéma de la cible :", e); foe = null; box.classList.add("hidden"); }
+  }
 
   /* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
   function refreshDamageUI() {
@@ -263,8 +282,9 @@ const HUD = (function () {
 
   /* Rapport détaillé d'impact (popup latérale, 9 s) — conservé pour le dernier tir */
   H.report = function (r, dir) {
+    try {
     rep = { r, dir, until: performance.now() + 9000 };
-    el["rep-title"].textContent = dir === "out" ? "Votre tir" : "Tir reçu"; el["rep-sub"].textContent = r.tank._tankKey || "";
+    if (el["rep-title"]) el["rep-title"].textContent = dir === "out" ? "Votre tir" : "Tir reçu"; if (el["rep-sub"]) el["rep-sub"].textContent = r.tank._tankKey || "";
     const pen = r.outcome === "ricochet" ? "Ricochet" : r.outcome === "blocked" ? `Arrêté · ${r.pen} / ${r.eff} mm` : r.outcome === "spall" ? "Éclats" : `${r.shell} · ${r.pen} › ${r.eff} mm`;
     const li = (c, t) => `<li class="${c}">${esc(t)}</li>`;
     let h = `<li class="note" style="color:var(--text);font-weight:600">${esc(pen)}</li>` + li("note", r.zone + (r.outcome === "ricochet" ? " — l'obus rebondit" : r.outcome === "blocked" ? " — blindage non percé" : ""));
@@ -273,19 +293,34 @@ const HUD = (function () {
     if (r.outcome !== "ricochet" && r.outcome !== "blocked" && !(r.changes || []).length && !r.detonated) h += li("ok", "Aucun module touché");
     if (r.detonated) h += li("dead", "Détonation de la soute !");
     if (r.fire) h += li("dmg", "Incendie déclenché");
-    const rl = $("rep-list"); rl.innerHTML = h; rl.style.display = "block"; el.rep.classList.remove("hidden");
-    Dmg.drawTank($("rep-cv"), 170, 170, r.tank, r);
+    const rl = $("rep-list"); if (rl) { rl.innerHTML = h; rl.style.display = "block"; } el.rep.classList.remove("hidden");
+    try { Dmg.drawTank($("rep-cv").getContext("2d"), 170, 170, r.tank, r); } catch (e) { console.error("[HUD] schéma d'impact :", e); }
     refreshDamageUI();
+    } catch (e) { console.error("[HUD] rapport d'impact :", e); }
   };
 
   let dmgT = 0;
+  function updateRepairMark() {
+    const box = el["repair-mark"]; if (!box) return;
+    const t = localTank, job = t && t._repairJob;
+    if (!job) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    const leftTicks = Math.max(0, job.totalTicks - job.doneTicks);
+    const sec = Math.ceil(leftTicks / 60);
+    const p = job.totalTicks > 0 ? (job.doneTicks / job.totalTicks) * 100 : 0;
+    box.style.setProperty("--rm-p", p.toFixed(1));
+    if (el["rm-time"]) el["rm-time"].textContent = sec + " s";
+    const cur = job.jobs[job.jobIdx];
+    if (el["rm-mod"]) el["rm-mod"].textContent = cur ? cur.label : "Réparation";
+  }
+
   function drawDamage(dt) {
     dmgT += dt;
     if (dmgT > 0.05) {
       dmgT = 0;
-      refreshDamageUI();
+      refreshDamageUI(); drawFoe();
     }
-    if (rep && performance.now() > rep.until) { rep = null; el.rep.classList.add("hidden"); $("rep-list").style.display = "none"; }
+    if (rep && performance.now() > rep.until) { rep = null; const rl = $("rep-list"); if (rl) rl.style.display = "none"; }
   }
 
   /* ───── Minicarte ───── */
@@ -429,7 +464,7 @@ const HUD = (function () {
 
   /* Zones opaques du HUD : on évite que les étiquettes de chars se posent dessus.
      Les rectangles sont mis en cache (coût de getBoundingClientRect non négligeable par image). */
-  const BLOCKERS = ["score", "veh", "dmg", "rep", "feed", "dmg-out"];
+  const BLOCKERS = ["score", "veh", "dmg", "feed", "dmg-out", "foe"];
   let blockRects = [], blockT = 0;
   function refreshBlockers() {
     blockRects = BLOCKERS.map(id => el[id]).filter(Boolean).map(e => {
@@ -453,6 +488,28 @@ const HUD = (function () {
     // Score
     { const mb = localTank && localTank.teamId === "B"; el["sc-a"].textContent = mb ? teamScore.B : teamScore.A; el["sc-b"].textContent = mb ? teamScore.A : teamScore.B; }
     el["sc-mode"].textContent = rules.modeLabel(); el["sc-obj"].textContent = rules.objectiveText();
+    // Vitesse / rapport / régime (t/min)
+    {
+      const kmh = Math.abs(t.speed || 0) * 12;
+      if (el.spd) el.spd.textContent = String(Math.round(kmh));
+      if (el.gear) {
+        const g = t.gear | 0;
+        el.gear.textContent = g === 0 ? "N" : (g > 0 ? "A" + g : "R" + Math.abs(g));
+      }
+      if (el.rpm) {
+        const maxKmh = (t._tankModules && t._tankModules.speed) || 40;
+        const load = Math.min(1, kmh / Math.max(8, maxKmh));
+        const g = Math.abs(t.gear | 0) || 1;
+        const engOk = t.modules && t.modules.engine && (t.engineHealth == null || t.engineHealth > 0);
+        let rpm = 0;
+        if (engOk && !t.destroyed) {
+          if (Math.abs(t.speed) < 0.02 && (t.gear | 0) === 0) rpm = 550;
+          else rpm = 650 + load * (900 + g * 180) + (t._driven ? 200 : 0);
+          if (t.engineHealth != null) rpm *= 0.55 + 0.45 * Math.max(0, Math.min(1, t.engineHealth / 100));
+        }
+        el.rpm.textContent = String(Math.round(rpm / 10) * 10);
+      }
+    }
     // Munitions
     const am = selectedAmmos;
     [0, 1].forEach(i => {
