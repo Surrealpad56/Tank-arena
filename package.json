@@ -1,7 +1,7 @@
 {
-  "name": "tank-arena",
+  "name": "frontmark",
   "version": "1.0.0",
-  "description": "Simulateur de batailles de chars 3D — serveur de jeu et multijoueur",
+  "description": "World War II armored warfare — 3D tank combat game and multiplayer server",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=18" },
