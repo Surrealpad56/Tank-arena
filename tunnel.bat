@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
 setlocal
-title Tank Arena - tunnel Cloudflare
+title FRONTMARK - tunnel Cloudflare
 cd /d "%~dp0"
 echo.
 echo  ==========================================================
-echo    TANK ARENA - serveur + lien Internet (Cloudflare, gratuit)
+echo    FRONTMARK - serveur + lien Internet (Cloudflare, gratuit)
 echo  ==========================================================
 echo   Aucune installation ni droit administrateur necessaire.
 echo.
@@ -45,7 +45,7 @@ echo [OK] Cloudflare : %CF%
 
 REM --- 4. Serveur du jeu ---
 echo.
-start "Tank Arena - serveur (ne pas fermer)" "%NODE%" "%~dp0server.js"
+start "FRONTMARK - serveur (ne pas fermer)" "%NODE%" "%~dp0server.js"
 timeout /t 3 /nobreak >nul
 
 REM --- 5. Tunnel ---
