@@ -894,9 +894,11 @@ function onMessage(c, m) {
   }
   if (c.helloP) { c.helloP.then(() => onMessage(c, m)); return; }          // les messages suivants attendent la fin de l'identification
   if (t === "enter" && !c.cid) {
-    const cid2 = clean(m.cid, 40);
-    if (!adoptCid(c, cid2)) return errTo(c, "Cette identité est déjà connectée. Rechargez la page dans quelques secondes.", true);
-    c.name = clean(m.name, 16) || "Joueur";
+  const cid2 = clean(m.cid, 40);
+  // force: true → l'arène peut remplacer la socket lobby du même joueur
+  if (!adoptCid(c, cid2, true))
+    return errTo(c, "Cette identité est déjà connectée. Rechargez la page dans quelques secondes.", true);
+  c.name = clean(m.name, 16) || "Joueur";
   }
   if (!c.cid) return;
 
