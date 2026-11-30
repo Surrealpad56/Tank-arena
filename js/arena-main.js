@@ -109,20 +109,68 @@ function simStep() {
 /* ───── Rendu ───── */
 function frame(now) {
   if (!_running) return;
-  const dt = Math.min(0.05, (now - _last) / 1000); _last = now; _acc += dt;
-  while (_acc >= STEP) {
-    _acc -= STEP; _time += STEP;
-    try { simStep(); } catch (e) { reportSimError(e); }
-  }
-  const alpha = _acc / STEP;
-  try {
-    for (const it of items) if (it.syncView) it.syncView(alpha, dt);
-    Cam.update(dt);
-    World.render(dt);
-    HUD.update(dt);
-  } catch (e) { if (_simErrs++ < 8) console.error("[Arena] erreur de rendu :", e); }
   requestAnimationFrame(frame);
+  let dt = (now - _last) / 1000; _last = now;
+  if (dt > 0.25) dt = 0.25;
+  if (dt <= 0) dt = 0.0001;
+
+  const live = !Game.paused || Net.on;   // en multijoueur la partie ne s'arrête pas
+  if (live) {
+    _acc += dt;
+    let n = 0;
+    while (_acc >= STEP && n < 5) {
+      _acc -= STEP; n++;
+      try { simStep(); } catch (e) { reportSimError(e); }
+    }
+    if (n === 5) _acc = 0;
+  }
+  _time += dt;
+
+  const a = live ? _acc / STEP : 1;
+  const fdt = live ? dt : 0;
+  const S = World.S;
+
+  try {
+    for (const it of items) if (it instanceof Tank) {
+      it.syncView(a, fdt);
+      if (it !== localTank) it.view.setVisible(true);
+      if (live && it.fxUpdate) it.fxUpdate(dt);
+    }
+
+    // IMPORTANT : passer la caméra Three.js (sinon « cam n'est pas défini »)
+    Cam.update(dt, S.camera);
+    Cam.computeAim();
+    if (!localTank.destroyed) {
+      localTank.aimTarget = Cam.aim;
+      if (!frame._pred || now - frame._pred > 125) {
+        frame._pred = now;
+        Cam.predictImpact();
+      }
+    } else if (Cam.impact) {
+      Cam.impact.valid = false;
+    }
+
+    World.update(_time, localTank.view.root.position);
+    if (typeof FX !== "undefined" && FX.update) FX.update(live ? dt : 0);
+    if (typeof Dmg !== "undefined" && Dmg.update) Dmg.update(live ? dt : 0);
+    try { updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE)); } catch (e) { }
+
+    HUD.update(dt, S.camera, Rules);
+    World.render();
+  } catch (e) {
+    if (_simErrs++ < 8) console.error("[Arena] erreur de rendu :", e);
+  }
 }
 
-/* ───── Démarrage ───── */
-window.addEventListener("load", () => { boot().catch(e => { console.error(e); try { HUD.setLoading(0, "Erreur : " + (e && e.message || e)); } catch (x) { } }); });
+try {
+  const ov = JSON.parse(localStorage.getItem("tankArmorOverrides") || "{}");
+  if (ov && typeof TANK_MODULES !== "undefined")
+    for (const k of Object.keys(ov)) if (TANK_MODULES[k] && ov[k]) TANK_MODULES[k].armor = ov[k];
+} catch (e) {}
+
+window.addEventListener("load", () => {
+  boot().catch(e => {
+    console.error(e);
+    try { HUD.setLoading(0, "Erreur : " + (e && e.message || e)); } catch (x) { }
+  });
+});
