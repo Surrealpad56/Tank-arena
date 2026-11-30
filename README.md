@@ -1,4 +1,6 @@
-# Tank Arena — combat de chars 3D dans le navigateur
+# FRONTMARK — World War II Armored Warfare
+
+Jeu de combat de chars de la Seconde Guerre mondiale en 3D, dans le navigateur.
 
 Jeu de combat de chars en 3D (Three.js r128 **incluse** dans `js/vendor/`), sans build ni dépendance
 côté client. Le serveur Node (`server.js`) n'a aucune dépendance npm.
