@@ -3,7 +3,7 @@
 # Render (elles ne sont pas versions ici) pour que les comptes survivent aux redémarrages.
 services:
   - type: web
-    name: tank-arena
+    name: frontmark
     runtime: node
     plan: free
     buildCommand: "echo ok"
