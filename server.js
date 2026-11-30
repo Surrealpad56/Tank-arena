@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ==========================================================================
-   SERVER.JS — Serveur de jeu de TankArena.
+   SERVER.JS — Serveur de jeu de FRONTMARK.
    Aucune dépendance : il suffit de Node.js (≥ 18).   Lancer :  node server.js
    • sert les fichiers du jeu (lobby.html, arena.html…) sur le port 3000,
    • relaie les parties en WebSocket (plusieurs salons, voir ROOM_LIMIT),
@@ -1007,7 +1007,7 @@ function onMessage(c, m) {
 
 { const miss = missingFiles(); if (miss.length) { console.error("\n  ⚠ INSTALLATION INCOMPLÈTE — " + miss.length + " fichier(s) manquant(s) :"); miss.slice(0, 25).forEach(f => console.error("     - " + f)); console.error("  → Les dossiers js, css et models doivent être présents à côté de server.js (sur GitHub, vérifiez qu'ils apparaissent dans la liste des fichiers).\n"); } }
 server.listen(PORT, "0.0.0.0", () => {
-  console.log("\n  TankArena — serveur multijoueur local\n  ───────────────────────────────────");
+  console.log("\n  FRONTMARK — serveur multijoueur local\n  ───────────────────────────────────");
   console.log("  Sur ce PC :        http://localhost:" + PORT);
   for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === "IPv4" && !i.internal) console.log("  Pour vos amis :    http://" + i.address + ":" + PORT + "   (même wifi)");
   if (!TUNNEL_KEY) console.log("  Tunnel public : définissez TA_TUNNEL_KEY=<secret> pour autoriser l'ouverture depuis le QG.");
