@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Tank Arena - serveur
+title FRONTMARK - serveur
 cd /d "%~dp0"
 set "NODE=%~dp0node\node.exe"
 if not exist "%NODE%" (
