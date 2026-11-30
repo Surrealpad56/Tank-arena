@@ -74,11 +74,48 @@ function cidBusy(cid, c) {
   for (const r of rooms.values()) { const m = r.members.get(cid); if (m && m.sock && m.sock !== c.sock && !m.sock.destroyed) return true; }
   return false;
 }
-function adoptCid(c, cid) {
-  if (!cid || cidBusy(cid, c)) return false;
+function forceReleaseCid(cid, except) {
+  const p = presence.get(cid);
+  if (p && p.c && p.c !== except) {
+    const old = p.c;
+    p.c = null;
+    try {
+      if (old.sock && !old.sock.destroyed) {
+        sendTo(old.sock, { t: "err", msg: "Remplacé par une nouvelle connexion.", fatal: true });
+        old.sock.destroy();
+      }
+    } catch (e) { }
+  }
+  for (const r of rooms.values()) {
+    const m = r.members.get(cid);
+    if (m && m.sock && (!except || m.sock !== except.sock) && !m.sock.destroyed) {
+      try { m.sock.destroy(); } catch (e) { }
+      m.sock = null;
+    }
+  }
+}
+
+function cidBusy(cid, c) {
+  const p = presence.get(cid);
+  if (p && p.c && p.c !== c && p.c.sock && !p.c.sock.destroyed) return true;
+  for (const r of rooms.values()) {
+    const m = r.members.get(cid);
+    if (m && m.sock && m.sock !== c.sock && !m.sock.destroyed) return true;
+  }
+  return false;
+}
+
+function adoptCid(c, cid, force) {
+  if (!cid) return false;
+  if (cidBusy(cid, c)) {
+    if (!force) return false;
+    forceReleaseCid(cid, c);
+  }
   c.cid = cid;
   const p = presence.get(cid) || { cid };
-  p.c = c; p.seen = Date.now(); presence.set(cid, p);
+  p.c = c;
+  p.seen = Date.now();
+  presence.set(cid, p);
   return true;
 }
 function lobbyOnline() {
