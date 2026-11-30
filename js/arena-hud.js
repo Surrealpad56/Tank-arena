@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "dmg-out", "dmg-out-val", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "dmg-out", "dmg-out-val", "rep", "foe", "foe-cv", "foe-name", "foe-crew", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -293,8 +293,8 @@ const HUD = (function () {
     if (r.outcome !== "ricochet" && r.outcome !== "blocked" && !(r.changes || []).length && !r.detonated) h += li("ok", "Aucun module touché");
     if (r.detonated) h += li("dead", "Détonation de la soute !");
     if (r.fire) h += li("dmg", "Incendie déclenché");
-    const rl = $("rep-list"); if (rl) { rl.innerHTML = h; rl.style.display = "block"; } el.rep.classList.remove("hidden");
-    try { Dmg.drawTank($("rep-cv").getContext("2d"), 170, 170, r.tank, r); } catch (e) { console.error("[HUD] schéma d'impact :", e); }
+    const rl = $("rep-list"); if (rl) { rl.innerHTML = h; rl.style.display = "block"; } if (el.rep) el.rep.classList.remove("hidden");
+    try { const rcv = $("rep-cv"); if (rcv) Dmg.drawTank(rcv.getContext("2d"), 170, 170, r.tank, r); } catch (e) { console.error("[HUD] schéma d'impact :", e); }
     refreshDamageUI();
     } catch (e) { console.error("[HUD] rapport d'impact :", e); }
   };
