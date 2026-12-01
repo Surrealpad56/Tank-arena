@@ -6,7 +6,7 @@
    seule la machine propriétaire d'un char applique réellement les dégâts.
    Actif uniquement si ARENA_CFG.mode === "multi". Chargé après arena-combat.js.
    ========================================================================== */
-console.log("[FRONTMARK] chargement : net.js");
+console.log("[TankArena] chargement : net.js");
 
 const Net = (function () {
   const N = { on: false, ws: null, id: null, host: false, hostId: null, team: "A", cfg: null, peers: new Map(), welcome: null };
@@ -50,8 +50,6 @@ const Net = (function () {
       this._pose();
       if (this._firedTimer > 0) this._firedTimer--;
     }
-    /* Les dégâts sont décidés par la machine du propriétaire : ici, impact visuel seulement.
-       On calcule quand même le type d'impact pour ne pas afficher « bloqué » sur une perforation. */
     takeShellHit(shell, hit) {
       let kind = "blocked";
       try {
@@ -64,36 +62,47 @@ const Net = (function () {
 
   function addPeer(info) {
     if (!info || N.peers.has(info.id) || info.id === N.id) return;
-    N.peers.set(info.id, null);                      // réservé pendant le chargement du modèle
+    N.peers.set(info.id, null);
     const key = TANK_MODULES[info.key] ? info.key : selectedKey;
     Promise.resolve(TankModels.loadModelFor(key)).catch(() => { }).then(() => {
-      if (!N.peers.has(info.id)) return;             // parti entre-temps
+      if (!N.peers.has(info.id)) return;
       N.peers.set(info.id, new NetTank(info));
     });
   }
   function dropPeer(id) {
     const t = N.peers.get(id); N.peers.delete(id);
-    // Les bots enregistrés par l'hôte (ids « b… ») sont de vrais Tank locaux : on ne les détruit pas.
     if (t instanceof NetTank) { t.kill(); if (t.view) World.S.scene.remove(t.view.root); }
   }
 
-  /* ───── Connexion (avant la création du monde : le thème de carte vient de l'hôte) ───── */
   N.connect = function () {
     return new Promise((resolve, reject) => {
       const server = (ARENA_CFG.net && ARENA_CFG.net.server) || location.host;
       let ws, done = false;
       const fail = msg => { if (done) return; done = true; clearTimeout(to); try { ws.close(); } catch (e) { } reject(new Error(msg)); };
       try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + server); } catch (e) { return reject(new Error("Adresse du serveur invalide : " + server)); }
-      const to = setTimeout(() => fail("Serveur multijoueur injoignable (" + server + "). Lancez « node server.js » sur le PC hôte."), 6000);
+      const to = setTimeout(() => fail("Serveur multijoueur injoignable (" + server + "). Lancez « node server.js » sur le PC hôte."), 8000);
       N.ws = ws;
-      ws.onopen = () => send({ t: "enter", cid: localStorage.getItem("MpCid") || "", room: ARENA_CFG.net && ARENA_CFG.net.room, name: localStorage.getItem("PlayerName") || "Joueur", key: selectedKey });
+      ws.onopen = () => {
+        setTimeout(() => {
+          if (done || !ws || ws.readyState !== 1) return;
+          send({ t: "enter", cid: localStorage.getItem("MpCid") || "", room: ARENA_CFG.net && ARENA_CFG.net.room, name: localStorage.getItem("PlayerName") || "Joueur", key: selectedKey });
+        }, 500);
+      };
       ws.onerror = () => fail("Connexion impossible à " + server);
       ws.onmessage = ev => {
         let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (m.t === "err") {
-          if (!done) return fail(m.msg || "Refusé par le serveur");
+          if (!done) {
+            if (/identité est déjà connectée/i.test(m.msg || "") && retries < 3) {
+              ws.onclose = null; try { ws.close(); } catch (e) { }
+              clearTimeout(to);
+              retries++;
+              setTimeout(() => { N.connect().then(resolve).catch(reject); }, 900);
+              return;
+            }
+            return fail(m.msg || "Refusé par le serveur");
+          }
           if (/identité est déjà connectée/i.test(m.msg || "")) {
-            // Reconnexion trop rapide (ancienne socket encore vivante pour le même cid) : on réessaie.
             ws.onclose = null; try { ws.close(); } catch (e) { }
             N.on = false; scheduleReconnect();
           }
@@ -103,14 +112,13 @@ const Net = (function () {
           done = true; clearTimeout(to);
           const wasOn = N.on;
           N.id = m.id; N.team = m.team; N.host = m.host; N.hostId = m.hostId; N.cfg = m.cfg || {}; N.welcome = m; N.on = true;
-          // la salle impose sa carte : si elle diffère de celle chargée, on recharge avec la bonne
           if (N.cfg.theme && N.cfg.theme !== MAP_THEME && !sessionStorage.getItem("netReload")) {
             sessionStorage.setItem("netReload", "1");
             const c = JSON.parse(localStorage.getItem("arenaConfig") || "{}"); c.theme = N.cfg.theme; localStorage.setItem("arenaConfig", JSON.stringify(c));
             ws.onclose = null; ws.close(); location.reload(); return;
           }
           sessionStorage.removeItem("netReload");
-          { const mine = N.team === "B" ? "botsB" : "botsA", other = N.team === "B" ? "botsA" : "botsB";   // les bots d'une équipe sont ses alliés
+          { const mine = N.team === "B" ? "botsB" : "botsA", other = N.team === "B" ? "botsA" : "botsB";
             if (N.cfg[mine] !== undefined) ARENA_CFG.allies = N.cfg[mine]; if (N.cfg[other] !== undefined) ARENA_CFG.enemies = N.cfg[other];
             for (const k of ["difficulty", "scoreToWin", "respawnBots", "caps"]) if (N.cfg[k] !== undefined) ARENA_CFG[k] = N.cfg[k]; }
           if (wasOn) { for (const id of [...N.peers.keys()]) dropPeer(id); N.populate(); }
@@ -125,14 +133,12 @@ const Net = (function () {
     });
   };
 
-  /* Sortie de l'arène après « reset » ou expulsion : on coupe la reconnexion auto avant de naviguer. */
   function leaveToLobby() {
     N.on = false; clearTimeout(reconTimer);
     try { if (N.ws) { N.ws.onclose = null; N.ws.onmessage = null; N.ws.close(); } } catch (e) { }
     setTimeout(() => { location.href = "lobby.html#play"; }, 1200);
   }
 
-  /* Après la création du joueur local : crée les copies des autres joueurs */
   N.populate = function () {
     teamId = N.team; localTank.netId = N.id;
     Rules.scoreToWin = ARENA_CFG.scoreToWin || Rules.scoreToWin;
@@ -142,7 +148,6 @@ const Net = (function () {
   N.regBot = function (bot) { if (!N.on || !N.host) return; bot.netId = "b" + (botSeq++); N.peers.set(bot.netId, bot); };
   function botList() { const l = []; for (const [id, t] of N.peers) if (t && id[0] === "b") l.push({ id, key: t._tankKey, team: t.teamId, name: t._playerName }); return l; }
 
-  /* ───── Émissions ───── */
   N.tick = function () {
     if (!N.on || ++tickN % 3) return;
     const l = [], add = t => {
@@ -161,12 +166,11 @@ const Net = (function () {
   N.dead = function (tank, killer, big) { if (N.on && tank.netId) send({ t: "dead", id: tank.netId, by: killer && killer.netId || null, big: !!big }); };
   N.resp = function (t) { if (N.on && t.netId) send({ t: "resp", id: t.netId, x: r1(t.x), y: r1(t.y), a: r3(t.alphaTank) }); };
 
-  /* ───── Réceptions ───── */
   function onMsg(m) {
     switch (m.t) {
       case "join": addPeer(m.p); note(m.p.name + " a rejoint (équipe " + m.p.team + ")"); if (N.host) send({ t: "bots", to: m.p.id, l: botList(), sc: teamScore }); break;
       case "leave": {
-        if (m.all) {                         // l'hôte a rouvert le salon : on quitte l'arène proprement
+        if (m.all) {
           note("L'hôte a rouvert le salon — retour au QG…");
           for (const id of [...N.peers.keys()]) dropPeer(id);
           leaveToLobby(); break;
@@ -200,7 +204,6 @@ const Net = (function () {
       }
     }
   }
-  /* L'hôte est parti : ce poste reprend les bots (les copies deviennent de vrais chars pilotés par l'IA) */
   function becomeHost() {
     N.host = true; note("Vous êtes maintenant l'hôte");
     for (const [id, t] of N.peers) if (t && id[0] === "b") {
@@ -209,7 +212,6 @@ const Net = (function () {
     }
   }
 
-  /* Diffuse les réapparitions (joueur local et bots) */
   const _rl = respawnLocalPlayer, _rb = respawnBot;
   respawnLocalPlayer = function () { _rl(); if (N.on) N.resp(localTank); };
   respawnBot = function (b) { _rb(b); if (N.on && !b.remote) N.resp(b); };
