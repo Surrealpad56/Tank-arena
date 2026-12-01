@@ -337,11 +337,15 @@ const Infantry = (function () {
       HUD.toast("Chargeur vide · R pour recharger");
       return;
     }
-    w.ammo--;
+    /* Données de l'arme depuis historical-equipment.js */
+    const wpData = HistoricalEquipment.SMALL_ARMS[w.key] ||
+                   HistoricalEquipment.ANTI_TANK_WEAPONS[w.key];
+    /* Tire le projectile */
+    InfantryWeapons.fire(I.soldier, w.key);
+    /* Décompter les munitions (déjà fait dans InfantryWeapons.fire, mais on sécurise) */
+    if (w.ammo > 0) w.ammo--;
     HUD.toast("Tir : " + w.key);
     updateInfantryHUD();
-
-    /* TODO : projectile, raycast, dégâts */
   };
 
   /* ───── Rechargement ───── */
