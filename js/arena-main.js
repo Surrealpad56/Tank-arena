@@ -38,6 +38,9 @@ async function boot() {
     initAudio();
     if (ARENA_CFG.mode === "multi") { HUD.setLoading(0.01, "Connexion au salon…"); await Net.connect(); teamId = Net.team || "A"; }
     await World.init(canvas, (p, text) => HUD.setLoading(p * 0.8, text));
+    if (typeof InfantryMap !== "undefined" && InfantryMap.enabled) {
+      InfantryMap.analyzeMap();
+    }
     FX.init(World.S.scene, World.S.camera, World.S.renderer);
     if (typeof Infantry !== "undefined") Infantry.init(World.S.scene, World.S.camera, World.S.renderer);
     HUD.setLoading(0.82, "Chargement des véhicules…");
@@ -54,6 +57,8 @@ async function boot() {
     window.addEventListener("resize", World.resize);
     if (typeof InfantryRepair !== "undefined") InfantryRepair.init();
     if (typeof InfantryMortar !== "undefined") InfantryMortar.init();
+    if (typeof InfantrySpawn !== "undefined") InfantrySpawn.init();
+    if (typeof InfantryMap !== "undefined") InfantryMap.init();
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
     if (typeof Infantry !== "undefined" && Infantry.enabled) {
