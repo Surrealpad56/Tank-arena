@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "dmg-out", "dmg-out-val", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "inf", "inf-health", "inf-stamina", "inf-weapon", "inf-ammo", "inf-grenades", "inf-class", "dmg-out", "dmg-out-val", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -250,6 +250,37 @@ const HUD = (function () {
     if (t && el["rep-stats"]) el["rep-stats"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
     if (el["dmg-out-val"]) el["dmg-out-val"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
     el["dmg-out"].classList.toggle("hidden", outgoingStats.dmg === 0 && outgoingStats.pen === 0 && outgoingStats.kills === 0);
+    /* HUD fantassin : afficher/masquer selon qu'on est dans un véhicule ou non */
+    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+      const infPanel = document.getElementById("inf");
+      if (infPanel) {
+        if (Infantry.inVehicle) {
+          infPanel.classList.add("hidden");
+        } else {
+          infPanel.classList.remove("hidden");
+          updateInfantryHUD();
+        }
+      }
+    }
+  }
+
+  function updateInfantryHUD() {
+    if (!el["inf-health"]) return;
+    const pct = Math.round((Infantry.health / Infantry.maxHealth) * 100);
+    const stam = Math.round((Infantry.stamina / Infantry.maxStamina) * 100);
+    el["inf-health"].style.width = pct + "%";
+    el["inf-health-val"].textContent = Infantry.health;
+    el["inf-stamina"].style.width = stam + "%";
+    el["inf-stamina-val"].textContent = Infantry.stamina;
+    if (Infantry.currentWeapon) {
+      el["inf-weapon"].textContent = Infantry.currentWeapon.key;
+      el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
+    }
+    el["inf-grenades"].textContent = Infantry.grenades;
+    if (el["inf-class"]) {
+      const cls = InfantryClasses.get(Infantry.classKey);
+      el["inf-class"].textContent = cls ? cls.name : Infantry.classKey;
+    }
   }
 
   /* Historique des tirs infligés */
@@ -431,7 +462,7 @@ const HUD = (function () {
 
   /* Zones opaques du HUD : on évite que les étiquettes de chars se posent dessus.
      Les rectangles sont mis en cache (coût de getBoundingClientRect non négligeable par image). */
-  const BLOCKERS = ["score", "veh", "dmg", "rep", "feed", "dmg-out"];
+  const BLOCKERS = ["score", "veh", "dmg", "rep", "feed", "dmg-out", "inf"];
   let blockRects = [], blockT = 0;
   function refreshBlockers() {
     blockRects = BLOCKERS.map(id => el[id]).filter(Boolean).map(e => {
