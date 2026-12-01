@@ -78,6 +78,24 @@ function setupControls(canvas) {
       return; /* E ne change pas le rapport de vitesse quand l'infanterie est active */
     }
 
+    /* ── Basculer canon / mitrailleuse (touche G) ── */
+    if (e.code === "KeyG" && !e.repeat) {
+      if (typeof VehicleMG !== "undefined" && VehicleMG.enabled && localTank && !localTank.destroyed) {
+        const mgs = VehicleMG.getMGs(localTank._tankKey);
+        if (mgs && mgs.length > 0) {
+          const current = localTank._activeMG !== undefined ? localTank._activeMG : 0;
+          const next = (current + 1) % (mgs.length + 1); /* +1 pour revenir au canon (index -1) */
+          if (next >= mgs.length) {
+            localTank._activeMG = -1; /* canon */
+            VehicleMG.activeMG = null;
+            HUD.toast("Arme : CANON");
+          } else {
+            VehicleMG.selectMG(localTank, next);
+          }
+        }
+      }
+    }
+
     if (!localTank) return;
     if (e.code === "KeyQ") localTank.gear = Math.max(-2, localTank.gear - 1);
     else if (e.code === "KeyE") localTank.gear = Math.min(6, localTank.gear + 1);
@@ -198,5 +216,12 @@ function applyPlayerInput() {
   if (repairPressed && canRepair) {
     t.repair();
   }
-  if (Input.fire) t.fire();
+  /* Tir : canon ou mitrailleuse selon l'arme sélectionnée */
+  if (Input.fire) {
+    if (typeof VehicleMG !== "undefined" && VehicleMG.enabled && t._activeMG !== undefined && t._activeMG >= 0) {
+      VehicleMG.fire(t);
+    } else {
+      t.fire();
+    }
+  }
 }
