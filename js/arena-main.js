@@ -59,6 +59,7 @@ async function boot() {
     if (typeof InfantryMortar !== "undefined") InfantryMortar.init();
     if (typeof InfantrySpawn !== "undefined") InfantrySpawn.init();
     if (typeof InfantryMap !== "undefined") InfantryMap.init();
+    if (typeof InfantryOpt !== "undefined") InfantryOpt.init();
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
     if (typeof Infantry !== "undefined" && Infantry.enabled) {

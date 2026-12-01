@@ -149,6 +149,13 @@ const InfantryWeapons = (function () {
         W.impacts.splice(i, 1);
       }
     }
+
+    /* Limiter le nombre d'objets visuels (optimisation performance) */
+    if (typeof InfantryOpt !== "undefined" && InfantryOpt.enabled) {
+      W.projectiles = InfantryOpt.limitProjectiles(W.projectiles);
+      W.muzzleFlashes = InfantryOpt.limitTrails(W.muzzleFlashes);
+      W.impacts = InfantryOpt.limitImpacts(W.impacts);
+    }
   };
 
   /* ───── Effets visuels ───── */
