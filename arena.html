@@ -124,6 +124,49 @@
       </div>
     </div>
 
+    <!-- ───── Réparation de véhicule ───── -->
+    <div id="repair-panel" class="cut hidden">
+      <div class="dh disp">
+        <span>RÉPARATION</span>
+        <span id="repair-status-text" class="num">—</span>
+        <button id="b-panel-repair" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire le panneau">–</button>
+      </div>
+      <div class="db">
+        <div class="inf-bar-row">
+          <span class="inf-label">Module</span>
+          <span id="repair-module" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Progression</span>
+          <div class="inf-bar"><div class="inf-fill inf-fill-repair" id="repair-progress-bar" style="width:0%"></div></div>
+          <span id="repair-progress-text" class="inf-val">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───── Mortier portatif ───── -->
+    <div id="mortar-panel" class="cut hidden">
+      <div class="dh disp">
+        <span>MORTIER</span>
+        <span id="mortar-status" class="num">—</span>
+        <button id="b-panel-mortar" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire le panneau">–</button>
+      </div>
+      <div class="db">
+        <div class="inf-bar-row">
+          <span class="inf-label">Munitions</span>
+          <span id="mortar-ammo" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Type</span>
+          <span id="mortar-shell" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Élévation</span>
+          <span id="mortar-angle" class="inf-val">—</span>
+        </div>
+      </div>
+    </div>
+
 
 
     <!-- ───── DÉGÂTS INFLIGÉS (vos tirs) ───── -->
@@ -233,6 +276,8 @@
   <script src="js/infantry-damage.js"></script>
   <script src="js/infantry-anti-tank.js"></script>
   <script src="js/infantry-vehicle-mg.js"></script>
+  <script src="js/infantry-repair.js"></script>
+  <script src="js/infantry-mortars.js"></script>
   <script src="js/arena-main.js"></script>
 </body>
 </html>

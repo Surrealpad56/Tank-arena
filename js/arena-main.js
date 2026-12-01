@@ -52,6 +52,8 @@ async function boot() {
     HUD.prepareMinimap();
     Cam.init(); setupControls(canvas);
     window.addEventListener("resize", World.resize);
+    if (typeof InfantryRepair !== "undefined") InfantryRepair.init();
+    if (typeof InfantryMortar !== "undefined") InfantryMortar.init();
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
     if (typeof Infantry !== "undefined" && Infantry.enabled) {

@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "inf", "inf-health", "inf-stamina", "inf-weapon", "inf-ammo", "inf-grenades", "inf-class", "dmg-out", "dmg-out-val", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "repair-panel", "repair-module", "repair-progress-bar", "repair-progress-text", "repair-status-text", "inf", "inf-health", "inf-stamina", "inf-weapon", "inf-ammo", "inf-grenades", "inf-class", "dmg-out", "dmg-out-val", "mortar-panel", "mortar-ammo", "mortar-shell", "mortar-angle", "mortar-status", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -280,6 +280,38 @@ const HUD = (function () {
     if (el["inf-class"]) {
       const cls = InfantryClasses.get(Infantry.classKey);
       el["inf-class"].textContent = cls ? cls.name : Infantry.classKey;
+    }
+
+    /* Affichage panneau réparation */
+    const repPanel = document.getElementById("repair-panel");
+    if (repPanel) {
+      if (InfantryRepair.isRepairing()) {
+        repPanel.classList.remove("hidden");
+        const prog = document.getElementById("repair-progress-bar");
+        const txt = document.getElementById("repair-progress-text");
+        const mod = document.getElementById("repair-module");
+        if (prog) prog.style.width = (InfantryRepair.getProgress() * 100) + "%";
+        if (txt) txt.textContent = Math.ceil(InfantryRepair.getProgress() * 100) + "%";
+        if (mod) mod.textContent = InfantryRepair.getCurrentModule() || "—";
+      } else {
+        repPanel.classList.add("hidden");
+      }
+    }
+
+    /* Affichage panneau mortier */
+    const mortPanel = document.getElementById("mortar-panel");
+    if (mortPanel && typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) {
+      if (InfantryMortar.isDeployed() || InfantryMortar.getAmmo() > 0) {
+        mortPanel.classList.remove("hidden");
+        const ammo = document.getElementById("mortar-ammo");
+        const shell = document.getElementById("mortar-shell");
+        const angle = document.getElementById("mortar-angle");
+        if (ammo) ammo.textContent = InfantryMortar.getAmmo();
+        if (shell) shell.textContent = InfantryMortar.getShellType();
+        if (angle) angle.textContent = Math.round(InfantryMortar.getAngle()) + "°";
+      } else {
+        mortPanel.classList.add("hidden");
+      }
     }
   }
 

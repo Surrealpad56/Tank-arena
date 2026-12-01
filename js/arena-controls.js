@@ -58,10 +58,55 @@ function setupControls(canvas) {
       else if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = true;
       else if (e.code === "Space") Input.jump = true;
       else if (e.code === "KeyC") Infantry.toggleCamera();
-      else if (e.code === "KeyR") Infantry.reload();
-      else if (e.code === "Digit1" || e.code === "Numpad1") Infantry.switchWeapon(0);
+      else if (e.code === "KeyR") {
+        if (Infantry.inVehicle) {
+          /* Dans un véhicule : pas de réparation (règle du cahier des charges) */
+        } else if (typeof InfantryRepair !== "undefined" && InfantryRepair.enabled) {
+          /* Tenter de réparer un char proche */
+          const tank = localTank; /* le char le plus proche */
+          if (tank && !tank.destroyed) {
+            const dist = Math.hypot(Infantry.soldier.x - tank.x, Infantry.soldier.z - tank.y);
+            if (dist < 4.0) {
+              /* Trouver un module endommagé */
+              const mods = tank.int && tank.int.mods ? tank.int.mods : [];
+              const damaged = mods.find(m => m.present && m.hp > 0 && m.hp < 0.999);
+              if (damaged) {
+                Infantry.repairTank(tank, damaged);
+              } else {
+                HUD.toast("Aucun module endommagé");
+              }
+            } else {
+              HUD.toast("Trop loin du char");
+            }
+          } else {
+            /* Sinon rechargement de l'arme individuelle */
+            Infantry.reload();
+          }
+        } else {
+          Infantry.reload();
+        }
+      }
+      else if (e.code === "Digit1" || e.code === "Numpad1") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled && InfantryMortar.isDeployed()) {
+          InfantryMortar.switchShell();
+        } else {
+          Infantry.switchWeapon(0);
+        }
+      }
       else if (e.code === "Digit2" || e.code === "Numpad2") Infantry.switchWeapon(1);
       else if (e.code === "Digit3" || e.code === "Numpad3") Infantry.switchWeapon(2);
+      else if (e.code === "KeyP") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) InfantryMortar.deploy();
+      }
+      else if (e.code === "KeyF") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) InfantryMortar.fire();
+      }
+      else if (e.code === "KeyM") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) {
+          if (InfantryMortar.isDeployed()) InfantryMortar.deploy(); /* replier */
+          else Infantry.equipMortar(); /* équiper/déployer */
+        }
+      }
     }
 
     /* ── Entrer / sortir d'un véhicule (touche E) ── */

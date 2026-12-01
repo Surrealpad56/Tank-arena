@@ -208,6 +208,39 @@ const Infantry = (function () {
     return true;
   };
 
+  /* ───── Réparation de véhicule ───── */
+  I.repairTank = function (tank, module) {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    return InfantryRepair.startRepair(tank, module);
+  };
+
+  /* ───── Mortier ───── */
+  I.equipMortar = function () {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    return InfantryMortar.equip(true);
+  };
+
+  I.unequipMortar = function () {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    return InfantryMortar.equip(false);
+  };
+
+  I.deployMortar = function () {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    return InfantryMortar.deploy();
+  };
+
+  I.fireMortar = function () {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    return InfantryMortar.fire();
+  };
+
+  I.switchMortarShell = function () {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    InfantryMortar.switchShell();
+  };
+
+
   I.dropWeapon = function () {
     /* L'arme est rangée, pas supprimée */
     if (I.currentWeapon) I.currentWeapon.equipped = false;
@@ -308,6 +341,10 @@ const Infantry = (function () {
       cameraPivot.position.set(soldier.x, soldier.y + 0.8, soldier.z);
       cameraPivot.rotation.set(I.cameraAngle.x, I.cameraAngle.y, 0);
     }
+
+    /* Mettre à jour réparation et mortier */
+    InfantryRepair.update(dt);
+    InfantryMortar.update(dt);
 
     /* Mettre à jour le HUD fantassin */
     updateInfantryHUD();
