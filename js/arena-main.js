@@ -39,6 +39,7 @@ async function boot() {
     if (ARENA_CFG.mode === "multi") { HUD.setLoading(0.01, "Connexion au salon…"); await Net.connect(); teamId = Net.team || "A"; }
     await World.init(canvas, (p, text) => HUD.setLoading(p * 0.8, text));
     FX.init(World.S.scene, World.S.camera, World.S.renderer);
+    if (typeof Infantry !== "undefined") Infantry.init(World.S.scene, World.S.camera, World.S.renderer);
     HUD.setLoading(0.82, "Chargement des véhicules…");
     const bots = (ARENA_CFG.mode === "multi" && !Net.host) ? [] : populateBots();
     const keys = new Set([selectedKey, ...bots.map(b => b[2])]);
@@ -53,6 +54,9 @@ async function boot() {
     window.addEventListener("resize", World.resize);
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
+    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+      Infantry.setClass("rifleman");
+    }
     window.__ready = true;
 
     beginPlay();
@@ -124,6 +128,7 @@ function frame(now) {
   FX.update(live ? dt : 0); Dmg.update(live ? dt : 0);
   updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE));
   HUD.update(dt, S.camera, Rules);
+  if (typeof Infantry !== "undefined" && Infantry.enabled) Infantry.update(dt, Input);
   World.render();
 }
 
