@@ -51,28 +51,10 @@ const Salons = (function () {
 
   /* ───── Lancement de l'arène ───── */
   function launchRoom(room) {
-  if (S.launching) return;
-  S.launching = true;
-  const c = room.cfg;
-  const a = {
-    mode: "multi",
-    theme: c.theme,
-    allies: 0,
-    enemies: 0,
-    difficulty: c.difficulty,
-    scoreToWin: c.scoreToWin,
-    respawnBots: c.respawnBots,
-    caps: c.caps,
-    weather: c.weather,
-    tod: c.tod,
-    net: { server: Multi.server(), room: room.id }
-  };
-  toast("La partie démarre…");
-  localStorage.setItem("arenaConfig", JSON.stringify(a));
-  // Libère le cid côté serveur avant d'ouvrir l'arène
-  stop();
-  setTimeout(() => { location.href = "arena.html"; }, 600);
-}
+    if (S.launching) return; S.launching = true;
+    const c = room.cfg, a = { mode: "multi", theme: c.theme, allies: 0, enemies: 0, difficulty: c.difficulty, scoreToWin: c.scoreToWin, respawnBots: c.respawnBots, caps: c.caps, weather: c.weather, tod: c.tod, net: { server: Multi.server(), room: room.id } };
+    toast("La partie démarre…"); localStorage.setItem("arenaConfig", JSON.stringify(a)); setTimeout(() => { location.href = "arena.html"; }, 350);
+  }
 
   /* ───── Rendu : options (créateur / hôte / lecture seule) ───── */
   function ctl(k, cfg, ed) {

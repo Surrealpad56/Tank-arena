@@ -22,7 +22,7 @@ const Store = (function () {
 
   /* ───── Recherche ───── */
   S.isStarter = (n) => !!TECH_TREE[n] && !TECH_TREE[n].previous;
-  S.isResearched = (n) => !!TECH_TREE[n] && (S.isStarter(n) || !!L.getItem("researched_" + n) || L.getItem("researched_ALL") === "1");
+  S.isResearched = (n) => !!TECH_TREE[n] && (S.isStarter(n) || !!L.getItem("researched_" + n));
   /* Porte de rang (façon War Thunder) : pour ouvrir le rang R d'une nation, il faut posséder
      RANK_NEED[R] véhicules du rang inférieur le plus proche de cette nation. */
   S.rankGate = function (n) {
@@ -65,6 +65,18 @@ const Store = (function () {
   };
   S.name = () => L.getItem("PlayerName") || "Recrue";
   S.setName = (v) => L.setItem("PlayerName", (v || "").trim().slice(0, 16) || "Recrue");
+
+  /* ───── Classe d'infanterie ───── */
+  S.infantryClass = function () {
+    let c = L.getItem("SelectedInfantryClass");
+    if (!INFANTRY_CLASSES[c]) c = "rifleman";
+    return c;
+  };
+  S.setInfantryClass = function (c) {
+    if (!INFANTRY_CLASSES[c]) return false;
+    L.setItem("SelectedInfantryClass", c);
+    return true;
+  };
 
   /* ───── Statistiques ───── */
   S.stats = function () {

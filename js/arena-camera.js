@@ -10,7 +10,6 @@ const Cam = (function () {
     yaw: 0, pitch: -0.18, dist: 13, distTarget: 13, sniper: false, shakeAmt: 0,
     fovBase: 70, fovSniper: 16, fovSniperCur: 16, pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0),
     aim: { x: 0, y: 0, z: 0, dist: 300, kind: "none", target: null }, locked: false,
-    endCine: null, fade: null,
     _fov: 70
   };
   const _v = new THREE.Vector3(), _o = new THREE.Vector3();
@@ -127,79 +126,7 @@ const Cam = (function () {
     return a;
   };
 
-  C._ensureFade = function () {
-    let el = document.getElementById("cine-fade");
-    if (!el) {
-      el = document.createElement("div"); el.id = "cine-fade";
-      el.style.cssText = "position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9000;transition:none;";
-      document.body.appendChild(el);
-    }
-    return el;
-  };
-  C.setFade = function (opacity) { C._ensureFade().style.opacity = String(Math.max(0, Math.min(1, opacity))); };
-  C.startEndCinematic = function (win, opts) {
-    opts = opts || {};
-    C.sniper = false; document.body.classList.remove("sniper");
-    const sc = document.getElementById("scope"); if (sc) sc.classList.add("hidden");
-    const aimEl = document.getElementById("aim"); if (aimEl) aimEl.style.opacity = 1;
-    try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { }
-    C.locked = false;
-    let fx = MAP_WIDTH * PX / 2, fz = MAP_HEIGHT * PX / 2, fy = 8;
-    if (localTank) {
-      fx = localTank.x * PX; fz = localTank.y * PX;
-      fy = ((localTank.gz || 0) * PX) + (localTank.profile ? localTank.profile.hullTop + 1.2 : 2);
-    }
-    const mode = opts.mode || "orbit", shot = opts.shot || null;
-    C.endCine = {
-      phase: "fadein", t: 0, win: !!win, mode, shot,
-      fadeIn: 0.85, playDur: mode === "shell" ? 5.5 : (win ? 7.0 : 5.5), fadeOut: 0.7,
-      focus: { x: fx, y: fy, z: fz }, yaw0: C.yaw, pitch0: -0.22, dist0: 20, dist1: win ? 36 : 26,
-      onDone: typeof opts.onDone === "function" ? opts.onDone : null, done: false
-    };
-    C.setFade(0);
-  };
   C.update = function (dt, cam) {
-    if (C.endCine && !C.endCine.done) {
-      const E = C.endCine; E.t += dt;
-      const total = E.fadeIn + E.playDur + E.fadeOut;
-      if (E.t < E.fadeIn) { E.phase = "fadein"; C.setFade(E.t / E.fadeIn); }
-      else if (E.t < E.fadeIn + E.playDur) { E.phase = "play"; C.setFade(0); }
-      else if (E.t < total) { E.phase = "fadeout"; C.setFade((E.t - E.fadeIn - E.playDur) / E.fadeOut); }
-      else {
-        E.phase = "done"; E.done = true; C.setFade(1);
-        const cb = E.onDone; E.onDone = null;
-        if (cb) try { cb(); } catch (err) { console.error(err); }
-        setTimeout(() => { C.setFade(0); }, 400); return;
-      }
-      const playT = Math.max(0, E.t - E.fadeIn);
-      const u = Math.min(1, playT / E.playDur);
-      const ease = u * u * (3 - 2 * u);
-      if (E.mode === "shell" && E.shot && E.shot.from && E.shot.to) {
-        const a = E.shot.from, b = E.shot.to;
-        const px = a.x + (b.x - a.x) * ease, py = a.y + (b.y - a.y) * ease + Math.sin(ease * Math.PI) * 4, pz = a.z + (b.z - a.z) * ease;
-        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz) || 1;
-        const bx = dx / len, by = dy / len, bz = dz / len, back = 8 + 6 * (1 - ease), up = 3.5 + 2 * ease;
-        C.pos.set(px - bx * back, py - by * back + up, pz - bz * back);
-        { const gmin = groundH(C.pos.x * M2PX, C.pos.z * M2PX) * PX + 1.0; if (C.pos.y < gmin) C.pos.y = gmin; }
-        C._fov += ((42 + 18 * (1 - ease)) - C._fov) * Math.min(1, dt * 5);
-        cam.fov = C._fov; cam.updateProjectionMatrix(); cam.position.copy(C.pos);
-        cam.lookAt(px + bx * 6, py + by * 6, pz + bz * 6); cam.updateMatrixWorld(true);
-      } else {
-        const yaw = E.yaw0 + ease * (E.win ? 1.45 : 0.9);
-        const pitch = E.pitch0 + Math.sin(ease * Math.PI) * 0.12;
-        const dist = E.dist0 + (E.dist1 - E.dist0) * ease;
-        const cp = Math.cos(pitch);
-        C.dir.set(cp * Math.cos(yaw), Math.sin(pitch), cp * Math.sin(yaw));
-        C.yaw = yaw; C.pitch = pitch; C.dist = dist; C.distTarget = dist;
-        C.pos.set(E.focus.x - C.dir.x * dist, Math.max(E.focus.y + 4, E.focus.y - C.dir.y * dist + 6 * ease), E.focus.z - C.dir.z * dist);
-        { const gmin = groundH(C.pos.x * M2PX, C.pos.z * M2PX) * PX + 1.2; if (C.pos.y < gmin) C.pos.y = gmin; }
-        C._fov += ((C.fovBase - 8 * ease) - C._fov) * Math.min(1, dt * 4);
-        cam.fov = C._fov; cam.updateProjectionMatrix(); cam.position.copy(C.pos);
-        cam.lookAt(E.focus.x, E.focus.y + 1.5, E.focus.z); cam.updateMatrixWorld(true);
-      }
-      if (localTank && localTank.view) localTank.view.root.visible = true;
-      return;
-    }
     const t = localTank, P = t.profile;
     C._fov += ((C.sniper ? C.fovSniperCur : C.fovBase) - C._fov) * Math.min(1, dt * 12);
     cam.fov = C._fov; cam.updateProjectionMatrix();

@@ -38,7 +38,11 @@ async function boot() {
     initAudio();
     if (ARENA_CFG.mode === "multi") { HUD.setLoading(0.01, "Connexion au salon…"); await Net.connect(); teamId = Net.team || "A"; }
     await World.init(canvas, (p, text) => HUD.setLoading(p * 0.8, text));
+    if (typeof InfantryMap !== "undefined" && InfantryMap.enabled) {
+      InfantryMap.analyzeMap();
+    }
     FX.init(World.S.scene, World.S.camera, World.S.renderer);
+    if (typeof Infantry !== "undefined") Infantry.init(World.S.scene, World.S.camera, World.S.renderer);
     HUD.setLoading(0.82, "Chargement des véhicules…");
     const bots = (ARENA_CFG.mode === "multi" && !Net.host) ? [] : populateBots();
     const keys = new Set([selectedKey, ...bots.map(b => b[2])]);
@@ -48,13 +52,19 @@ async function boot() {
     spawnLocalPlayer();
     bots.forEach(([team, i, key]) => { const b = spawnBot(team, i, 6, key); if (ARENA_CFG.mode === "test" && team === "B") placeTestTarget(b, i, ARENA_CFG.enemies); Net.regBot(b); });
     if (Net.on) Net.populate();
-    // Hôte : publie la liste complète des bots une fois le spawn terminé (évite bots:[] trop tôt)
-    if (Net.on && Net.host && typeof Net.pushBots === "function") Net.pushBots();
     HUD.prepareMinimap();
     Cam.init(); setupControls(canvas);
     window.addEventListener("resize", World.resize);
+    if (typeof InfantryRepair !== "undefined") InfantryRepair.init();
+    if (typeof InfantryMortar !== "undefined") InfantryMortar.init();
+    if (typeof InfantrySpawn !== "undefined") InfantrySpawn.init();
+    if (typeof InfantryMap !== "undefined") InfantryMap.init();
+    if (typeof InfantryOpt !== "undefined") InfantryOpt.init();
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
+    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+      Infantry.setClass("rifleman");
+    }
     window.__ready = true;
 
     beginPlay();
@@ -80,11 +90,6 @@ function beginPlay() {
   HUD.showPause(true);
 }
 
-/* Une erreur dans un pas de simulation ne doit jamais figer la partie : le temps est consommé
-   avant le pas (sinon le même pas est rejoué en boucle à chaque image) et l'erreur est journalisée. */
-let _simErrs = 0;
-function reportSimError(e) { if (_simErrs++ < 5) console.error("[Arena] erreur de simulation :", e); }
-
 /* ───── Simulation (60 Hz) ───── */
 function simStep() {
   Rules.tick(STEP);
@@ -100,77 +105,40 @@ function simStep() {
   separateTanks();
   if (Net.on) Net.tick();
   if (localTank.destroyed && localTank._respawnIn > 0) {
-    if (--localTank._respawnIn === 0 && Rules.respawnAllowed() && !gameOver) respawnLocalPlayer();
+    localTank._respawnIn--; HUD.setRespawn("Réapparition dans " + Math.ceil(localTank._respawnIn / 60) + " s");
+    if (localTank._respawnIn === 0) respawnLocalPlayer();
   }
-  for (const it of items) if (it.explode && it.nbImage > 2) it.kill();
-  items = items.filter(it => !it.dead);
 }
 
 /* ───── Rendu ───── */
 function frame(now) {
-  if (!_running) return;
   requestAnimationFrame(frame);
-  let dt = (now - _last) / 1000; _last = now;
-  if (dt > 0.25) dt = 0.25;
-  if (dt <= 0) dt = 0.0001;
-
+  let dt = (now - _last) / 1000; _last = now; if (dt > 0.25) dt = 0.25; if (dt <= 0) dt = 0.0001;
   const live = !Game.paused || Net.on;   // en multijoueur la partie ne s'arrête pas
-  if (live) {
-    _acc += dt;
-    let n = 0;
-    while (_acc >= STEP && n < 5) {
-      _acc -= STEP; n++;
-      try { simStep(); } catch (e) { reportSimError(e); }
-    }
-    if (n === 5) _acc = 0;
-  }
+  if (live) { _acc += dt; let n = 0; while (_acc >= STEP && n < 5) { simStep(); _acc -= STEP; n++; } if (n === 5) _acc = 0; }
   _time += dt;
-
-  const a = live ? _acc / STEP : 1;
-  const fdt = live ? dt : 0;
+  const a = live ? _acc / STEP : 1, fdt = live ? dt : 0;
   const S = World.S;
-
-  try {
-    for (const it of items) if (it instanceof Tank) {
-      it.syncView(a, fdt);
-      if (it !== localTank) it.view.setVisible(true);
-      if (live && it.fxUpdate) it.fxUpdate(dt);
-    }
-
-    // IMPORTANT : passer la caméra Three.js (sinon « cam n'est pas défini »)
-    Cam.update(dt, S.camera);
-    Cam.computeAim();
-    if (!localTank.destroyed) {
-      localTank.aimTarget = Cam.aim;
-      if (!frame._pred || now - frame._pred > 125) {
-        frame._pred = now;
-        Cam.predictImpact();
-      }
-    } else if (Cam.impact) {
-      Cam.impact.valid = false;
-    }
-
-    World.update(_time, localTank.view.root.position);
-    if (typeof FX !== "undefined" && FX.update) FX.update(live ? dt : 0);
-    if (typeof Dmg !== "undefined" && Dmg.update) Dmg.update(live ? dt : 0);
-    try { updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE)); } catch (e) { }
-
-    HUD.update(dt, S.camera, Rules);
-    World.render();
-  } catch (e) {
-    if (_simErrs++ < 8) console.error("[Arena] erreur de rendu :", e);
+  // vues
+  for (const it of items) if (it instanceof Tank) {
+    it.syncView(a, fdt);
+    if (it !== localTank) it.view.setVisible(it.teamId === localTank.teamId || (it.spotLevel || 0) >= 2 || it.destroyed);
+    if (live) it.fxUpdate(dt);
   }
+  Cam.update(dt, S.camera);
+  Cam.computeAim();
+  if (!localTank.destroyed) {
+    localTank.aimTarget = Cam.aim;
+    // Trajectoire réelle pour l'indicateur PEN/BLOQ (calcul coûteux, 8 Hz suffisent).
+    if (!frame._pred || now - frame._pred > 125) { frame._pred = now; Cam.predictImpact(); }
+  } else if (Cam.impact) { Cam.impact.valid = false; }
+  World.update(_time, localTank.view.root.position);
+  FX.update(live ? dt : 0); Dmg.update(live ? dt : 0);
+  updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE));
+  HUD.update(dt, S.camera, Rules);
+  if (typeof Infantry !== "undefined" && Infantry.enabled) Infantry.update(dt, Input);
+  if (typeof InfantryWeapons !== "undefined" && InfantryWeapons.enabled) InfantryWeapons.update(dt);
+  World.render();
 }
 
-try {
-  const ov = JSON.parse(localStorage.getItem("tankArmorOverrides") || "{}");
-  if (ov && typeof TANK_MODULES !== "undefined")
-    for (const k of Object.keys(ov)) if (TANK_MODULES[k] && ov[k]) TANK_MODULES[k].armor = ov[k];
-} catch (e) {}
-
-window.addEventListener("load", () => {
-  boot().catch(e => {
-    console.error(e);
-    try { HUD.setLoading(0, "Erreur : " + (e && e.message || e)); } catch (x) { }
-  });
-});
+window.addEventListener("DOMContentLoaded", boot);

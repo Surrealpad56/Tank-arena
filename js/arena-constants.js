@@ -44,9 +44,9 @@ const MAP_THEME = (ARENA_CFG.theme && MAP_THEMES.includes(ARENA_CFG.theme)) ? AR
    Distances en pixels de carte (18 px = 1 m).
    Niveaux : 0 none · 1 contact · 2 silhouette · 3 identified
    Mémoire ~12 s après perte de vue. Partage d’équipe (joueur + bots alliés). */
-const SPOT_CONTACT_RANGE   = 5500;   // ~233 m — premier contact possible
-const SPOT_SILHOUETTE_RANGE = 3800;  // ~155 m
-const SPOT_IDENTIFY_RANGE  = 2400;   // ~100 m
+const SPOT_CONTACT_RANGE   = 4200;   // ~233 m — premier contact possible
+const SPOT_SILHOUETTE_RANGE = 2800;  // ~155 m
+const SPOT_IDENTIFY_RANGE  = 1800;   // ~100 m
 const SPOT_NOISE_RANGE     = 3200;   // bruit de chenilles
 const SPOT_MEMORY_TICKS    = 720;    // ~12 s à 60 Hz
 const SPOT_IDENTIFY_TIME   = 150;    // ~2.5 s d’observation pour identifier pleinement

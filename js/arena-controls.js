@@ -5,7 +5,7 @@
    ========================================================================== */
 console.log("[TankArena] chargement : arena-controls.js");
 
-const Input = { up: false, down: false, left: false, right: false, brake: false, fire: false, repair: false, repairPrev: false, joy: { active: false, x: 0, y: 0, id: null }, look: { id: null, x: 0, y: 0 } };
+const Input = { up: false, down: false, left: false, right: false, brake: false, fire: false, firePrev: false, repair: false, repairPrev: false, sprint: false, crouch: false, jump: false, joy: { active: false, x: 0, y: 0, id: null }, look: { id: null, x: 0, y: 0 } };
 const Game = { paused: true, started: false, canvas: null };
 
 function setPaused(p) {
@@ -51,15 +51,115 @@ function setupControls(canvas) {
     if (Game.paused) return;
     setKey(e.code, true);
     if (e.repeat) return;
+
+    /* ── Contrôles fantassin (toujours actifs quand l'infanterie est chargée) ── */
+    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") Input.sprint = true;
+      else if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = true;
+      else if (e.code === "Space") Input.jump = true;
+      else if (e.code === "KeyC") Infantry.toggleCamera();
+      else if (e.code === "KeyR") {
+        if (Infantry.inVehicle) {
+          /* Dans un véhicule : pas de réparation (règle du cahier des charges) */
+        } else if (typeof InfantryRepair !== "undefined" && InfantryRepair.enabled) {
+          /* Tenter de réparer un char proche */
+          const tank = localTank; /* le char le plus proche */
+          if (tank && !tank.destroyed) {
+            const dist = Math.hypot(Infantry.soldier.x - tank.x, Infantry.soldier.z - tank.y);
+            if (dist < 4.0) {
+              /* Trouver un module endommagé */
+              const mods = tank.int && tank.int.mods ? tank.int.mods : [];
+              const damaged = mods.find(m => m.present && m.hp > 0 && m.hp < 0.999);
+              if (damaged) {
+                Infantry.repairTank(tank, damaged);
+              } else {
+                HUD.toast("Aucun module endommagé");
+              }
+            } else {
+              HUD.toast("Trop loin du char");
+            }
+          } else {
+            /* Sinon rechargement de l'arme individuelle */
+            Infantry.reload();
+          }
+        } else {
+          Infantry.reload();
+        }
+      }
+      else if (e.code === "Digit1" || e.code === "Numpad1") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled && InfantryMortar.isDeployed()) {
+          InfantryMortar.switchShell();
+        } else {
+          Infantry.switchWeapon(0);
+        }
+      }
+      else if (e.code === "Digit2" || e.code === "Numpad2") Infantry.switchWeapon(1);
+      else if (e.code === "Digit3" || e.code === "Numpad3") Infantry.switchWeapon(2);
+      else if (e.code === "KeyP") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) InfantryMortar.deploy();
+      }
+      else if (e.code === "KeyF") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) InfantryMortar.fire();
+      }
+      else if (e.code === "KeyM") {
+        if (typeof InfantryMortar !== "undefined" && InfantryMortar.enabled) {
+          if (InfantryMortar.isDeployed()) InfantryMortar.deploy(); /* replier */
+          else Infantry.equipMortar(); /* équiper/déployer */
+        }
+      }
+    }
+
+    /* ── Entrer / sortir d'un véhicule (touche E) ── */
+    if (e.code === "KeyE" && !e.repeat) {
+      if (typeof Infantry !== "undefined" && Infantry.enabled) {
+        if (Infantry.isInVehicle()) {
+          Infantry.exitVehicle();
+        } else if (localTank && !localTank.destroyed) {
+          /* Tenter d'entrer dans le char local si proche */
+          const dist = Math.hypot(localTank.x - Infantry.soldier.x, localTank.y - Infantry.soldier.y);
+          if (dist < 6) Infantry.enterVehicle(localTank);
+        }
+      }
+      return; /* E ne change pas le rapport de vitesse quand l'infanterie est active */
+    }
+
+    /* ── Basculer canon / mitrailleuse (touche G) ── */
+    if (e.code === "KeyG" && !e.repeat) {
+      if (typeof VehicleMG !== "undefined" && VehicleMG.enabled && localTank && !localTank.destroyed) {
+        const mgs = VehicleMG.getMGs(localTank._tankKey);
+        if (mgs && mgs.length > 0) {
+          const current = localTank._activeMG !== undefined ? localTank._activeMG : 0;
+          const next = (current + 1) % (mgs.length + 1); /* +1 pour revenir au canon (index -1) */
+          if (next >= mgs.length) {
+            localTank._activeMG = -1; /* canon */
+            VehicleMG.activeMG = null;
+            HUD.toast("Arme : CANON");
+          } else {
+            VehicleMG.selectMG(localTank, next);
+          }
+        }
+      }
+    }
+
     if (!localTank) return;
-    if (e.code === "Digit1" || e.code === "Numpad1") switchAmmo(selectedAmmos[0]);
+    if (e.code === "KeyQ") localTank.gear = Math.max(-2, localTank.gear - 1);
+    else if (e.code === "KeyE") localTank.gear = Math.min(6, localTank.gear + 1);
+    else if (e.code === "Digit1" || e.code === "Numpad1") switchAmmo(selectedAmmos[0]);
     else if (e.code === "Digit2" || e.code === "Numpad2") switchAmmo(selectedAmmos[1]);
     else if (e.code === "KeyV") Cam.setSniper(!Cam.sniper);
     else if (e.code === "KeyM") document.getElementById("mini").classList.toggle("big");
     else if (e.code === "KeyK") testReset();
   });
-  window.addEventListener("keyup", e => setKey(e.code, false));
-  window.addEventListener("blur", () => { Input.up = Input.down = Input.left = Input.right = Input.brake = Input.fire = Input.repair = false; });
+  window.addEventListener("keyup", e => {
+    setKey(e.code, false);
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") Input.sprint = false;
+    if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = false;
+    if (e.code === "Space") Input.jump = false;
+  });
+  window.addEventListener("blur", () => {
+    Input.up = Input.down = Input.left = Input.right = Input.brake = Input.fire = Input.repair = false;
+    Input.sprint = false; Input.crouch = false; Input.jump = false;
+  });
 
   document.addEventListener("pointerlockchange", () => {
     Cam.locked = document.pointerLockElement === canvas;
@@ -70,6 +170,10 @@ function setupControls(canvas) {
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     if (Game.paused || mobileMode) return;
     if (!Cam.locked) { lockPointer(); return; }
+    if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle && !Infantry.dead) {
+      if (e.button === 0) Infantry.fire();
+      return;
+    }
     if (e.button === 0) Input.fire = true; else if (e.button === 2) Cam.setSniper(!Cam.sniper);
   });
   window.addEventListener("mouseup", e => { if (e.button === 0) Input.fire = false; });
@@ -118,6 +222,17 @@ function setupTouch() {
 
 /* Appelée à chaque tick de simulation */
 function applyPlayerInput() {
+  /* ── Contrôles fantassin (quand on n'est pas dans un char) ── */
+  if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle) {
+    Infantry.update(STEP, Input);
+    /* Tir fantassin */
+    if (Input.fire && !Input.firePrev) {
+      Infantry.fire();
+    }
+    Input.firePrev = Input.fire;
+    return;
+  }
+
   const t = localTank;
   if (!t || t.destroyed || gameOver || (Game.paused)) { return; }
   if (Input.joy.active && mobileMode) {
@@ -146,5 +261,12 @@ function applyPlayerInput() {
   if (repairPressed && canRepair) {
     t.repair();
   }
-  if (Input.fire) t.fire();
+  /* Tir : canon ou mitrailleuse selon l'arme sélectionnée */
+  if (Input.fire) {
+    if (typeof VehicleMG !== "undefined" && VehicleMG.enabled && t._activeMG !== undefined && t._activeMG >= 0) {
+      VehicleMG.fire(t);
+    } else {
+      t.fire();
+    }
+  }
 }

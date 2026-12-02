@@ -6,7 +6,7 @@
    seule la machine propriétaire d'un char applique réellement les dégâts.
    Actif uniquement si ARENA_CFG.mode === "multi". Chargé après arena-combat.js.
    ========================================================================== */
-console.log("[FRONTMARK] chargement : net.js");
+console.log("[TankArena] chargement : net.js");
 
 const Net = (function () {
   const N = { on: false, ws: null, id: null, host: false, hostId: null, team: "A", cfg: null, peers: new Map(), welcome: null };
