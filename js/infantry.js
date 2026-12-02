@@ -1,8 +1,7 @@
 /* ==========================================================================
    INFANTRY.JS — Soldat à pied : déplacements, caméras FPS/TPS, santé,
    armes, munitions, classes, interaction véhicule (sortie/entrée),
-   réparation. Chargé après shared-data.js, historical-equipment.js,
-   arena-controls.js et arena-hud.js.
+   réparation. Corps low-poly en rectangles avec animation de marche.
    ========================================================================== */
 console.log("[TankArena] chargement : infantry.js");
 
@@ -11,85 +10,128 @@ const Infantry = (function () {
 
   const I = {
     enabled: false,
-    active: false,               // un fantassin est-il contrôlé ?
-    soldier: null,               // référence au soldat local
-    viewMode: "fps",             // "fps" ou "tps"
-    cameraOffset: new THREE.Vector3(0, 1.2, 0),   // offset caméra TPS
-    cameraAngle: { x: -0.2, y: 0 },               // pitch, yaw TPS
+    active: false,
+    soldier: null,
+    viewMode: "fps",
+    cameraOffset: new THREE.Vector3(0, 1.2, 0),
+    cameraAngle: { x: -0.2, y: 0 },
     health: 100,
     maxHealth: 100,
     stamina: 100,
     maxStamina: 100,
     classKey: "rifleman",
     currentWeapon: null,
-    weapons: [],                 // { key, ammo, reserve, equipped }
+    weapons: [],
     grenades: 2,
     dead: false,
     inVehicle: false,
-    vehicle: null,               // référence au Tank occupé
-    exitPosition: null,          // position de sortie calculée
+    vehicle: null,
+    exitPosition: null,
     interactCooldown: 0,
-  };
-
-  /* ───── Constantes de déplacement ───── */
-  const MOVE_SPEED = 4.0;        // m/s marche
-  const SPRINT_SPEED = 7.0;      // m/s course
-  const CROUCH_SPEED = 2.0;      // m/s accroupi
-  const JUMP_FORCE = 5.5;        // m/s saut
-  const GRAVITY = 19.6;          // m/s²
-  const PLAYER_RADIUS = 0.35;    // m
-  const PLAYER_HEIGHT = 1.7;     // m
-  const CROUCH_HEIGHT = 1.0;     // m
-
-  /* ───── État du soldat ───── */
-  let soldier = {
-    x: 0, y: 0, z: 0,
-    vx: 0, vy: 0, vz: 0,
-    yaw: 0, pitch: 0,
-    onGround: false,
-    crouching: false,
-    sprinting: false,
     moving: false,
-    health: 100,
-    maxHealth: 100,
-    stamina: 100,
-    maxStamina: 100,
-    dead: false,
-    dieTime: 0,
+    sprinting: false,
+    crouching: false,
   };
 
-  /* ───── Objet Three.js pour le soldat (placeholder) ───── */
+  const MOVE_SPEED = 4.0;
+  const SPRINT_SPEED = 7.0;
+  const CROUCH_SPEED = 2.0;
+  const JUMP_FORCE = 5.5;
+  const GRAVITY = 19.6;
+  const PLAYER_RADIUS = 0.35;
+  const PLAYER_HEIGHT = 1.7;
+  const CROUCH_HEIGHT = 1.0;
+
+  let soldier = {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
+    onGround: false, crouching: false, sprinting: false, moving: false,
+    health: 100, maxHealth: 100, stamina: 100, maxStamina: 100, dead: false, dieTime: 0,
+  };
+
   let soldierMesh = null;
   let cameraPivot = null;
+  let worldScene = null, worldCamera = null, worldRenderer = null;
 
-  /* ───── Références au monde ───── */
-  let worldScene = null;
-  let worldCamera = null;
-  let worldRenderer = null;
+  /* ───── Corps rectangulaire + animation de marche ───── */
+  let bodyParts = null;
+  let walkPhase = 0;
 
-  /* ───── Initialisation ───── */
+  function boxMesh(w, h, d, color, y) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.85, metalness: 0.05 });
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.position.y = y;
+    return m;
+  }
+
+  function buildRectBody() {
+    const g = new THREE.Group();
+    g.frustumCulled = false;
+
+    const colSkin = 0xc4a882;
+    const colUniform = 0x4a5a3a;
+    const colPants = 0x3a3a32;
+    const colBoot = 0x2a2420;
+
+    const head = boxMesh(0.28, 0.28, 0.28, colSkin, 1.55);
+    const torso = boxMesh(0.42, 0.55, 0.24, colUniform, 1.05);
+
+    const armL = new THREE.Group();
+    armL.add(boxMesh(0.12, 0.48, 0.12, colUniform, -0.24));
+    armL.position.set(-0.28, 1.28, 0);
+
+    const armR = new THREE.Group();
+    armR.add(boxMesh(0.12, 0.48, 0.12, colUniform, -0.24));
+    armR.position.set(0.28, 1.28, 0);
+
+    const legL = new THREE.Group();
+    legL.add(boxMesh(0.14, 0.55, 0.14, colPants, -0.28));
+    legL.add(boxMesh(0.15, 0.12, 0.22, colBoot, -0.58));
+    legL.position.set(-0.11, 0.55, 0);
+
+    const legR = new THREE.Group();
+    legR.add(boxMesh(0.14, 0.55, 0.14, colPants, -0.28));
+    legR.add(boxMesh(0.15, 0.12, 0.22, colBoot, -0.58));
+    legR.position.set(0.11, 0.55, 0);
+
+    g.add(head, torso, armL, armR, legL, legR);
+    bodyParts = { group: g, head, torso, armL, armR, legL, legR };
+    return g;
+  }
+
+  function animateWalk(dt, moving, sprinting) {
+    if (!bodyParts) return;
+    const { armL, armR, legL, legR } = bodyParts;
+    if (moving) {
+      const speed = sprinting ? 12 : 8;
+      walkPhase += dt * speed;
+      const swing = Math.sin(walkPhase) * 0.55;
+      legL.rotation.x = swing;
+      legR.rotation.x = -swing;
+      armL.rotation.x = -swing * 0.7;
+      armR.rotation.x = swing * 0.7;
+    } else {
+      const damp = Math.min(1, dt * 8);
+      legL.rotation.x += (0 - legL.rotation.x) * damp;
+      legR.rotation.x += (0 - legR.rotation.x) * damp;
+      armL.rotation.x += (0 - armL.rotation.x) * damp;
+      armR.rotation.x += (0 - armR.rotation.x) * damp;
+      walkPhase = 0;
+    }
+  }
+
   I.init = function (scene, camera, renderer) {
     if (!scene || !camera || !renderer) {
       console.warn("[Infantry] DOM/Three.js pas prêt, report");
       setTimeout(() => I.init(scene, camera, renderer), 100);
       return;
     }
-
-    worldScene = scene;
-    worldCamera = camera;
-    worldRenderer = renderer;
-
-    /* Créer le soldat (placeholder capsule pour l'instant) */
+    worldScene = scene; worldCamera = camera; worldRenderer = renderer;
     try {
-      const geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
-      const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
-      soldierMesh = new THREE.Mesh(geo, mat);
-      soldierMesh.castShadow = true;
-      soldierMesh.receiveShadow = true;
-      soldierMesh.frustumCulled = false;
+      soldierMesh = buildRectBody();
       scene.add(soldierMesh);
-
-      /* Pivot de caméra TPS */
       cameraPivot = new THREE.Object3D();
       scene.add(cameraPivot);
     } catch (e) {
@@ -97,338 +139,191 @@ const Infantry = (function () {
       soldierMesh = null;
       cameraPivot = null;
     }
-
     I.enabled = true;
-    console.log("[Infantry] initialisé");
+    console.log("[Infantry] initialisé (corps rectangulaire)");
   };
 
-  /* ───── Choisir une classe d'infanterie ───── */
   I.setClass = function (classKey) {
-    const cls = InfantryClasses.get(classKey);
+    const cls = typeof InfantryClasses !== "undefined" && InfantryClasses.get ? InfantryClasses.get(classKey) : null;
     if (!cls) return false;
     I.classKey = classKey;
-
-    /* Déterminer la nation du joueur (par défaut allemande) */
-    const nation = "ger"; /* à affiner selon le joueur connecté */
-
-    /* Arme principale selon la classe et la nation */
+    const nation = "ger";
     const primary = InfantryClasses.getPrimaryForNation(classKey, nation);
     const secondary = InfantryClasses.getSecondaryForNation(nation);
-
     I.weapons = [];
     if (primary) I.weapons.push({ key: primary.name, ammo: primary.ammo, reserve: primary.ammo * 2, equipped: true, data: primary });
     if (secondary) I.weapons.push({ key: secondary.name, ammo: secondary.ammo, reserve: secondary.ammo * 2, equipped: false, data: secondary });
     I.currentWeapon = I.weapons[0] || null;
-
     I.grenades = cls.grenades || 0;
     I.health = I.maxHealth = 100;
     I.stamina = I.maxStamina = 100;
     I.dead = false;
-
-    console.log("[Infantry] classe :", cls.name, "| arme :", I.currentWeapon ? I.currentWeapon.key : "aucune");
     return true;
   };
 
-  /* ───── Entrer dans un véhicule ───── */
   I.enterVehicle = function (tank) {
-    if (!tank || I.inVehicle || I.dead) return false;
-    if (tank.destroyed) return false;
-
-    /* Vérifier qu'il y a une place d'équipage libre */
+    if (!tank || I.inVehicle || I.dead || tank.destroyed) return false;
     const crew = tank.modules && tank.modules.crew;
     let freeRole = null;
     for (const role of ["commander", "gunner", "loader", "driver", "radio"]) {
       if (crew && crew[role] === false) { freeRole = role; break; }
     }
-    if (freeRole === null) return false; /* pas de place */
-
-    /* Sortir de l'arme actuelle */
+    if (freeRole === null) return false;
     I.dropWeapon();
-
-    /* Positionner le soldat à l'intérieur du char (masqué) */
-    soldierMesh.visible = false;
-    cameraPivot.visible = false;
-
-    I.inVehicle = true;
-    I.vehicle = tank;
-    I.exitPosition = null;
-
-    /* Marquer le rôle d'équipage comme occupé */
+    if (soldierMesh) soldierMesh.visible = false;
+    if (cameraPivot) cameraPivot.visible = false;
+    I.inVehicle = true; I.vehicle = tank; I.exitPosition = null;
     if (crew) crew[freeRole] = true;
-
-    console.log("[Infantry] entré dans le char :", tank._tankKey, "rôle :", freeRole);
-    HUD.toast("Entré dans le char · " + (tank._tankKey || "char"));
+    if (typeof HUD !== "undefined") HUD.toast("Entré dans le char · " + (tank._tankKey || "char"));
     return true;
   };
 
-  /* ───── Sortir d'un véhicule ───── */
   I.exitVehicle = function () {
     if (!I.inVehicle || !I.vehicle) return false;
     const tank = I.vehicle;
     const P = tank.profile || {};
     const W = P.W || 2;
-    const L = P.L || 5;
-
-    /* Calculer une position de sortie libre à côté du char */
     const angle = tank.alphaTank - Math.PI / 2;
     const offsetDist = W + 1;
     const ex = tank.x + Math.sin(angle) * offsetDist;
     const ey = tank.y - Math.cos(angle) * offsetDist;
-
-    /* Vérifier que la position n'est pas dans un obstacle */
     const m = P.x || 2;
-    if (!obstacleBlocksPoint(ex, ey, m)) {
+    if (typeof obstacleBlocksPoint === "function" && !obstacleBlocksPoint(ex, ey, m))
       I.exitPosition = { x: ex, y: ey };
-    } else {
-      /* Essayer l'autre côté */
+    else {
       const ex2 = tank.x - Math.sin(angle) * offsetDist;
       const ey2 = tank.y + Math.cos(angle) * offsetDist;
-      if (!obstacleBlocksPoint(ex2, ey2, m)) {
+      if (typeof obstacleBlocksPoint === "function" && !obstacleBlocksPoint(ex2, ey2, m))
         I.exitPosition = { x: ex2, y: ey2 };
-      } else {
-        I.exitPosition = null; /* pas de place pour sortir */
-        HUD.toast("Aucun emplacement pour sortir");
-        return false;
-      }
+      else { if (typeof HUD !== "undefined") HUD.toast("Aucun emplacement pour sortir"); return false; }
     }
-
-    /* Libérer le rôle d'équipage */
     const crew = tank.modules && tank.modules.crew;
-    if (crew) {
-      for (const role of ["commander", "gunner", "loader", "driver", "radio"]) {
-        if (crew[role] === true) { crew[role] = false; break; }
-      }
+    if (crew) for (const role of ["commander", "gunner", "loader", "driver", "radio"]) {
+      if (crew[role] === true) { crew[role] = false; break; }
     }
-
-    /* Reprendre l'arme */
     I.pickupWeapon();
-
-    /* Replacer le soldat */
-    soldier.x = I.exitPosition.x;
-    soldier.y = I.exitPosition.y;
-    soldier.z = tank.gz || 0;
-    soldierMesh.visible = true;
-    cameraPivot.visible = true;
-    soldierMesh.position.set(soldier.x, soldier.z + PLAYER_HEIGHT / 2, soldier.y);
-
-    I.inVehicle = false;
-    I.vehicle = null;
-    I.exitPosition = null;
-
-    console.log("[Infantry] sorti du char :", tank._tankKey);
-    HUD.toast("Sorti du char");
+    soldier.x = I.exitPosition.x; soldier.y = I.exitPosition.y; soldier.z = tank.gz || 0;
+    if (soldierMesh) {
+      soldierMesh.visible = true;
+      const groundY = (typeof groundH === "function" ? groundH(soldier.x, soldier.z) : 0);
+      soldierMesh.position.set(soldier.x, groundY, soldier.z);
+    }
+    if (cameraPivot) cameraPivot.visible = true;
+    I.inVehicle = false; I.vehicle = null; I.exitPosition = null;
+    if (typeof HUD !== "undefined") HUD.toast("Sorti du char");
     return true;
   };
 
-  /* ───── Réparation de véhicule ───── */
   I.repairTank = function (tank, module) {
     if (!I.enabled || I.dead || I.inVehicle) return false;
-    return InfantryRepair.startRepair(tank, module);
+    return typeof InfantryRepair !== "undefined" && InfantryRepair.startRepair(tank, module);
   };
+  I.equipMortar = function () { if (!I.enabled || I.dead || I.inVehicle) return false; return InfantryMortar.equip(true); };
+  I.unequipMortar = function () { if (!I.enabled || I.dead || I.inVehicle) return false; return InfantryMortar.equip(false); };
+  I.deployMortar = function () { if (!I.enabled || I.dead || I.inVehicle) return false; return InfantryMortar.deploy(); };
+  I.fireMortar = function () { if (!I.enabled || I.dead || I.inVehicle) return false; return InfantryMortar.fire(); };
+  I.switchMortarShell = function () { if (!I.enabled || I.dead || I.inVehicle) return false; InfantryMortar.switchShell(); };
+  I.dropWeapon = function () { if (I.currentWeapon) I.currentWeapon.equipped = false; };
+  I.pickupWeapon = function () { if (I.currentWeapon) I.currentWeapon.equipped = true; };
 
-  /* ───── Mortier ───── */
-  I.equipMortar = function () {
-    if (!I.enabled || I.dead || I.inVehicle) return false;
-    return InfantryMortar.equip(true);
-  };
-
-  I.unequipMortar = function () {
-    if (!I.enabled || I.dead || I.inVehicle) return false;
-    return InfantryMortar.equip(false);
-  };
-
-  I.deployMortar = function () {
-    if (!I.enabled || I.dead || I.inVehicle) return false;
-    return InfantryMortar.deploy();
-  };
-
-  I.fireMortar = function () {
-    if (!I.enabled || I.dead || I.inVehicle) return false;
-    return InfantryMortar.fire();
-  };
-
-  I.switchMortarShell = function () {
-    if (!I.enabled || I.dead || I.inVehicle) return false;
-    InfantryMortar.switchShell();
-  };
-
-
-  I.dropWeapon = function () {
-    /* L'arme est rangée, pas supprimée */
-    if (I.currentWeapon) I.currentWeapon.equipped = false;
-  };
-
-  I.pickupWeapon = function () {
-    if (I.currentWeapon) I.currentWeapon.equipped = true;
-  };
-
-  /* ───── Mouvement du soldat ───── */
   I.update = function (dt, input) {
     if (!I.enabled || I.dead) return;
-
-    /* Si dans un véhicule, le soldat est passif */
     if (I.inVehicle) {
-      if (I.vehicle && I.vehicle.view) {
+      if (I.vehicle && I.vehicle.view && soldierMesh) {
         soldierMesh.position.copy(I.vehicle.view.root.position);
         soldierMesh.rotation.copy(I.vehicle.view.root.rotation);
-        soldierMesh.position.y += 1.5;
+        soldierMesh.position.y += 0.2;
       }
       return;
     }
+    if (!soldierMesh) return;
 
-    /* Vitesse de déplacement */
+    if (input) {
+      I.sprinting = !!input.sprint && !input.crouch;
+      I.crouching = !!input.crouch;
+    }
+
     let moveSpeed = MOVE_SPEED;
     if (I.crouching) moveSpeed = CROUCH_SPEED;
     else if (I.sprinting && I.stamina > 0) moveSpeed = SPRINT_SPEED;
 
-    /* Gestion de la endurance */
-    if (I.sprinting) {
-      I.stamina = Math.max(0, I.stamina - dt * 20);
-      if (I.stamina <= 0) I.sprinting = false;
-    } else {
-      I.stamina = Math.min(I.maxStamina, I.stamina + dt * 10);
-    }
+    if (I.sprinting) { I.stamina = Math.max(0, I.stamina - dt * 20); if (I.stamina <= 0) I.sprinting = false; }
+    else I.stamina = Math.min(I.maxStamina, I.stamina + dt * 10);
 
-    /* Direction de déplacement */
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, soldier.yaw, 0, 'YXZ')));
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, soldier.yaw, 0, 'YXZ')));
-    forward.y = 0; right.y = 0;
-    forward.normalize(); right.normalize();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, soldier.yaw, 0, "YXZ")));
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, soldier.yaw, 0, "YXZ")));
+    forward.y = 0; right.y = 0; forward.normalize(); right.normalize();
 
     let moveX = 0, moveZ = 0;
-    if (input.up) moveZ -= 1;
-    if (input.down) moveZ += 1;
-    if (input.left) moveX -= 1;
-    if (input.right) moveX += 1;
-
-    const moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
-    if (moveLen > 0) {
-      moveX /= moveLen; moveZ /= moveLen;
-      I.moving = true;
-    } else {
-      I.moving = false;
+    if (input) {
+      if (input.up) moveZ -= 1;
+      if (input.down) moveZ += 1;
+      if (input.left) moveX -= 1;
+      if (input.right) moveX += 1;
     }
+    const moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
+    if (moveLen > 0) { moveX /= moveLen; moveZ /= moveLen; I.moving = true; }
+    else I.moving = false;
 
-    /* Appliquer le mouvement */
     const dx = (moveX * right.x + moveZ * forward.x) * moveSpeed * dt;
     const dz = (moveX * right.z + moveZ * forward.z) * moveSpeed * dt;
-
-    /* Collision simple avec le terrain */
-    const nx = soldier.x + dx;
-    const nz = soldier.z + dz;
-    const terrainY = worldScene ? (typeof groundH === "function" ? groundH(nx, nz) : 0) : 0;
-
-    if (!obstacleBlocksPoint(nx, nz, PLAYER_RADIUS)) {
-      soldier.x = nx;
-      soldier.z = nz;
+    const nx = soldier.x + dx, nz = soldier.z + dz;
+    if (typeof obstacleBlocksPoint !== "function" || !obstacleBlocksPoint(nx, nz, PLAYER_RADIUS)) {
+      soldier.x = nx; soldier.z = nz;
     }
 
-    /* Saut */
-    if (input.jump && I.onGround && I.stamina > 10) {
-      soldier.vy = JUMP_FORCE;
-      I.onGround = false;
-      I.stamina = Math.max(0, I.stamina - 10);
+    if (input && input.jump && I.onGround && I.stamina > 10) {
+      soldier.vy = JUMP_FORCE; I.onGround = false; I.stamina = Math.max(0, I.stamina - 10);
     }
-
-    /* Gravité */
     if (!I.onGround) {
-      soldier.vy -= GRAVITY * dt;
-      soldier.y += soldier.vy * dt;
+      soldier.vy -= GRAVITY * dt; soldier.y += soldier.vy * dt;
       const terrainY2 = typeof groundH === "function" ? groundH(soldier.x, soldier.z) : 0;
       if (soldier.y <= terrainY2 + PLAYER_HEIGHT / 2) {
-        soldier.y = terrainY2 + PLAYER_HEIGHT / 2;
-        soldier.vy = 0;
-        I.onGround = true;
+        soldier.y = terrainY2 + PLAYER_HEIGHT / 2; soldier.vy = 0; I.onGround = true;
       }
     } else {
       soldier.y = (typeof groundH === "function" ? groundH(soldier.x, soldier.z) : 0) + PLAYER_HEIGHT / 2;
     }
 
-    /* Mettre à jour le mesh */
-    soldierMesh.position.set(soldier.x, soldier.y, soldier.z);
+    const groundY = soldier.y - PLAYER_HEIGHT / 2;
+    soldierMesh.position.set(soldier.x, groundY, soldier.z);
     soldierMesh.rotation.y = soldier.yaw;
+    animateWalk(dt, I.moving, I.sprinting);
 
-    /* Mettre à jour le pivot de caméra TPS */
     if (cameraPivot) {
       cameraPivot.position.set(soldier.x, soldier.y + 0.8, soldier.z);
       cameraPivot.rotation.set(I.cameraAngle.x, I.cameraAngle.y, 0);
     }
-
-    /* Mettre à jour réparation et mortier */
-    InfantryRepair.update(dt);
-    InfantryMortar.update(dt);
-
-    /* Mettre à jour le HUD fantassin */
-    updateInfantryHUD();
+    if (typeof InfantryRepair !== "undefined") InfantryRepair.update(dt);
+    if (typeof InfantryMortar !== "undefined") InfantryMortar.update(dt);
   };
 
-  /* ───── Mise à jour HUD fantassin ───── */
-  function updateInfantryHUD() {
-    if (!I.enabled) return;
-    const elHealth = document.getElementById("inf-health");
-    const elStamina = document.getElementById("inf-stamina");
-    const elWeapon = document.getElementById("inf-weapon");
-    const elAmmo = document.getElementById("inf-ammo");
-    const elGrenades = document.getElementById("inf-grenades");
-
-    if (elHealth) elHealth.style.width = (I.health / I.maxHealth * 100) + "%";
-    if (elStamina) elStamina.style.width = (I.stamina / I.maxStamina * 100) + "%";
-    if (elWeapon && I.currentWeapon) elWeapon.textContent = I.currentWeapon.key;
-    if (elAmmo && I.currentWeapon) elAmmo.textContent = I.currentWeapon.ammo + " / " + I.currentWeapon.reserve;
-    if (elGrenades) elGrenades.textContent = I.grenades;
-  }
-
-  /* ───── Tir ───── */
   I.fire = function () {
     if (!I.enabled || I.dead || I.inVehicle || !I.currentWeapon) return;
     const w = I.currentWeapon;
-    if (w.ammo <= 0) {
-      HUD.toast("Chargeur vide · R pour recharger");
-      return;
-    }
-    /* Données de l'arme depuis historical-equipment.js */
-    const wpData = HistoricalEquipment.SMALL_ARMS[w.key] ||
-                   HistoricalEquipment.ANTI_TANK_WEAPONS[w.key];
-    /* Armes antichars : tir spécialisé */
-    if (wpData && wpData.category === "at") {
-      InfantryAT.fire(I.soldier, w.key);
-      if (w.ammo > 0) w.ammo--;
-      HUD.toast("Tir AT : " + w.key);
-    } else {
-      /* Armes individuelles classiques */
-      InfantryWeapons.fire(I.soldier, w.key);
-      if (w.ammo > 0) w.ammo--;
-      HUD.toast("Tir : " + w.key);
-    }
-    updateInfantryHUD();
+    if (w.ammo <= 0) { if (typeof HUD !== "undefined") HUD.toast("Chargeur vide · R pour recharger"); return; }
+    const wpData = (typeof HistoricalEquipment !== "undefined") && (HistoricalEquipment.SMALL_ARMS[w.key] || HistoricalEquipment.ANTI_TANK_WEAPONS[w.key]);
+    if (wpData && wpData.category === "at" && typeof InfantryAT !== "undefined") InfantryAT.fire(I.soldier, w.key);
+    else if (typeof InfantryWeapons !== "undefined") InfantryWeapons.fire(I.soldier, w.key);
+    if (w.ammo > 0) w.ammo--;
   };
 
-  /* ───── Rechargement ───── */
   I.reload = function () {
     if (!I.enabled || I.dead || I.inVehicle || !I.currentWeapon) return;
     const w = I.currentWeapon;
-    if (w.ammo >= w.data.ammo) return;
-    if (w.reserve <= 0) return;
-    const needed = w.data.ammo - w.ammo;
-    const take = Math.min(needed, w.reserve);
-    w.ammo += take;
-    w.reserve -= take;
-    HUD.toast("Rechargement : " + w.key);
-    updateInfantryHUD();
+    if (!w.data || w.ammo >= w.data.ammo || w.reserve <= 0) return;
+    const take = Math.min(w.data.ammo - w.ammo, w.reserve);
+    w.ammo += take; w.reserve -= take;
+    if (typeof HUD !== "undefined") HUD.toast("Rechargement : " + w.key);
   };
 
-  /* ───── Changement d'arme ───── */
   I.switchWeapon = function (index) {
-    if (!I.enabled || I.dead || I.inVehicle) return;
-    if (I.weapons[index]) {
-      I.currentWeapon = I.weapons[index];
-      I.weapons.forEach((w, i) => w.equipped = (i === index));
-      HUD.toast("Arme : " + I.currentWeapon.key);
-      updateInfantryHUD();
-    }
+    if (!I.enabled || I.dead || I.inVehicle || !I.weapons[index]) return;
+    I.currentWeapon = I.weapons[index];
+    I.weapons.forEach((w, i) => w.equipped = (i === index));
+    if (typeof HUD !== "undefined") HUD.toast("Arme : " + I.currentWeapon.key);
   };
 
-  /* ───── Accès ───── */
   I.getHealth = () => I.health;
   I.getMaxHealth = () => I.maxHealth;
   I.getStamina = () => I.stamina;
@@ -437,28 +332,20 @@ const Infantry = (function () {
   I.getClass = () => I.classKey;
   I.getCurrentWeapon = () => I.currentWeapon;
 
-  /* ───── Dommages au soldat ───── */
   I.takeDamage = function (amount, source) {
     if (I.dead) return;
     I.health = Math.max(0, I.health - amount);
-    HUD.toast("Blessé · -" + amount + " PV");
-    updateInfantryHUD();
-    if (I.health <= 0) {
-      I.die();
-    }
+    if (typeof HUD !== "undefined") HUD.toast("Blessé · -" + amount + " PV");
+    if (I.health <= 0) I.die();
   };
-
   I.die = function () {
     I.dead = true;
-    soldierMesh.visible = false;
-    HUD.toast("MORT · Choisir réapparition");
-    /* TODO : écran de réapparition */
+    if (soldierMesh) soldierMesh.visible = false;
+    if (typeof HUD !== "undefined") HUD.toast("MORT · Choisir réapparition");
   };
-
-  /* ───── Changer de caméra FPS/TPS ───── */
   I.toggleCamera = function () {
     I.viewMode = I.viewMode === "fps" ? "tps" : "fps";
-    HUD.toast("Vue : " + I.viewMode.toUpperCase());
+    if (typeof HUD !== "undefined") HUD.toast("Vue : " + I.viewMode.toUpperCase());
   };
 
   return I;
