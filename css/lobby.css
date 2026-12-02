@@ -48,6 +48,74 @@ button { cursor: pointer; }
 #p-name:focus { border-bottom-color: var(--amber); }
 .lvl { grid-row: 1; grid-column: 2; font-size: 13px; color: var(--dim); } .lvl b { color: var(--amber); font-size: 20px; font-family: var(--font-display); }
 .xpbar { grid-row: 2; grid-column: 1; height: 5px; background: rgba(255,255,255,.1); } .xpbar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .4s; }
+
+/* ───── Section Infanterie ───── */
+#infanterie .class-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: rgba(11,15,18,.35);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .2s, border-color .2s, transform .1s;
+}
+#infanterie .class-card:hover {
+  border-color: var(--amber);
+  background: rgba(255,176,0,.08);
+}
+#infanterie .class-card.selected {
+  border-color: var(--amber);
+  background: rgba(255,176,0,.12);
+}
+#infanterie .class-card .card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+#infanterie .class-card .name {
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text);
+}
+#infanterie .class-card .role {
+  font-size: 12px;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+#infanterie .class-card .card-body {
+  padding: 8px 0;
+}
+#infanterie .class-card .desc {
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.4;
+  margin-bottom: 6px;
+}
+#infanterie .class-card .weight-penalty {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+#infanterie .class-card .weight-penalty .label {
+  color: var(--dim);
+}
+#infanterie .class-card .weight-penalty .value.bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+#infanterie .class-card .weight-penalty .value.neutral {
+  color: var(--dim);
+}
+#infanterie .class-card .card-footer {
+  text-align: center;
+  margin-top: 4px;
+}
 #p-xp { grid-row: 2; grid-column: 2; font-size: 12px; color: var(--dim); }
 
 #stage { flex: 1; position: relative; min-height: 0; }
