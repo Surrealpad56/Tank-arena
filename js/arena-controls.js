@@ -100,7 +100,16 @@ function setupControls(canvas) {
 
 function setupTouch() {
   const joy = document.getElementById("joy");
-  if (!joy) return; // UI tactile absente — ne pas planter
+  if (!joy) return;
+  // Afficher automatiquement les commandes tactiles sur mobile / écran tactile
+  try {
+    if (window.matchMedia && (matchMedia("(pointer: coarse)").matches || matchMedia("(hover: none)").matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent))) {
+      mobileMode = true;
+      document.body.classList.add("touch");
+      const touchEl = document.getElementById("touch");
+      if (touchEl) touchEl.classList.remove("hidden");
+    }
+  } catch (e) { }
   const knob = joy.firstElementChild, R = 55;
   if (!knob) return;
   const hit = (id, fn) => {
@@ -120,6 +129,18 @@ function setupTouch() {
   });
   hit("t-ammo", v => { if (v && typeof localTank !== "undefined" && localTank && typeof switchAmmo === "function") switchAmmo(selectedAmmos[selectedAmmos.indexOf(localTank.currentAmmo) === 0 ? 1 : 0]); });
   hit("t-pause", v => { if (v && Game.started && typeof gameOver !== "undefined" && !gameOver) setPaused(!Game.paused); });
+  hit("t-spot", v => { if (v && typeof Cam !== "undefined" && Cam.setSpot) Cam.setSpot(!Cam.spot); else if (v && typeof Cam !== "undefined") Cam.setSniper(!Cam.sniper); });
+  hit("t-gear-up", v => { if (v && typeof localTank !== "undefined" && localTank) localTank.gear = Math.min(6, (localTank.gear || 0) + 1); });
+  hit("t-gear-dn", v => { if (v && typeof localTank !== "undefined" && localTank) localTank.gear = Math.max(-2, (localTank.gear || 0) - 1); });
+  hit("t-enter", v => {
+    if (!v || typeof Infantry === "undefined" || !Infantry.enabled) return;
+    if (Infantry.isInVehicle && Infantry.isInVehicle()) Infantry.exitVehicle();
+    else if (typeof localTank !== "undefined" && localTank && !localTank.destroyed) {
+      const s = Infantry.soldier || {};
+      const dist = Math.hypot((localTank.x || 0) - (s.x || 0), (localTank.y || 0) - (s.y || 0));
+      if (dist < 8) Infantry.enterVehicle(localTank);
+    }
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { Input.fire = Input.brake = Input.repair = false; Input.joy.active = false; Input.joy.x = Input.joy.y = 0; }
   });

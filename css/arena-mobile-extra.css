@@ -1,0 +1,19 @@
+/* Boutons tactiles supplémentaires — charger après arena.css ou coller à la fin de arena.css */
+#t-gear-up { left: 190px; bottom: 110px; width: 54px !important; height: 54px !important; font-size: 13px !important; }
+#t-gear-dn { left: 190px; bottom: 48px; width: 54px !important; height: 54px !important; font-size: 13px !important; }
+#t-enter { left: 190px; bottom: 172px; width: 54px !important; height: 54px !important; border-color: var(--amber) !important; color: var(--amber) !important; }
+#t-spot { right: 22px; bottom: 136px; }
+
+@media (max-width: 600px) {
+  body.touch #t-gear-up { left: 150px; bottom: 96px; width: 48px !important; height: 48px !important; font-size: 11px !important; }
+  body.touch #t-gear-dn { left: 150px; bottom: 42px; width: 48px !important; height: 48px !important; font-size: 11px !important; }
+  body.touch #t-enter { left: 150px; bottom: 150px; width: 48px !important; height: 48px !important; font-size: 12px !important; }
+  body.touch #t-spot { right: 12px; bottom: 108px; }
+  body.touch #t-repair { right: 12px; bottom: 170px; }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  body.touch #t-gear-up { left: 128px; bottom: 90px; }
+  body.touch #t-gear-dn { left: 128px; bottom: 38px; }
+  body.touch #t-enter { left: 128px; bottom: 142px; }
+}
