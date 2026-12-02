@@ -68,7 +68,6 @@ const Infantry = (function () {
   let worldRenderer = null;
 
   /* ───── Initialisation ───── */
-  /* ───── Initialisation ───── */
   I.init = function (scene, camera, renderer) {
     if (!scene || !camera || !renderer) {
       console.warn("[Infantry] DOM/Three.js pas prêt, report");
@@ -153,7 +152,6 @@ const Infantry = (function () {
     I.inVehicle = true;
     I.vehicle = tank;
     I.exitPosition = null;
-    I.active = false;
 
     /* Marquer le rôle d'équipage comme occupé */
     if (crew) crew[freeRole] = true;
@@ -214,7 +212,6 @@ const Infantry = (function () {
     soldierMesh.position.set(soldier.x, soldier.z + PLAYER_HEIGHT / 2, soldier.y);
 
     I.inVehicle = false;
-    I.active = true;
     I.vehicle = null;
     I.exitPosition = null;
 
@@ -267,7 +264,7 @@ const Infantry = (function () {
 
   /* ───── Mouvement du soldat ───── */
   I.update = function (dt, input) {
-    if (!I.enabled || !I.active || I.dead) return;
+    if (!I.enabled || I.dead) return;
 
     /* Si dans un véhicule, le soldat est passif */
     if (I.inVehicle) {
