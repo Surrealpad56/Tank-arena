@@ -237,12 +237,6 @@ function refreshDamageUI() {
         vb.style.display = h === "" ? "none" : "block";
         // l'état moteur est déjà affiché par #eng-fill dans le panneau Véhicule
     }
-
-    drawOutgoingHistory();
-    if (t && el["rep-stats"]) el["rep-stats"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
-    if (el["dmg-out-val"]) el["dmg-out-val"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
-    el["dmg-out"].classList.toggle("hidden", outgoingStats.dmg === 0 && outgoingStats.pen === 0 && outgoingStats.kills === 0);
-}
     drawOutgoingHistory();
     if (t && el["rep-stats"]) el["rep-stats"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
     if (el["dmg-out-val"]) el["dmg-out-val"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
