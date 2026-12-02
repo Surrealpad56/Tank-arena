@@ -172,4 +172,4 @@ const InfantryClasses = {
   },
 };
 
-console.log("[TankArena] historical-equipment.js :", INFANTRY_CLASSES.keys().length, "classes", Object.keys(SMALL_ARMS).length, "armes individuelles", Object.keys(ANTI_TANK_WEAPONS).length, "armes AT", Object.keys(MORTARS).length, "mortiers");
+console.log("[TankArena] historical-equipment.js :", InfantryClasses.keys().length, "classes", Object.keys(SMALL_ARMS).length, "armes individuelles", Object.keys(ANTI_TANK_WEAPONS).length, "armes AT", Object.keys(MORTARS).length, "mortiers");
