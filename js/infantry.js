@@ -86,8 +86,11 @@ const Infantry = (function () {
     cameraPivot = new THREE.Object3D();
     scene.add(cameraPivot);
 
+    soldierMesh.visible = false;
     I.enabled = true;
-    console.log("[Infantry] initialisé");
+    I.active = false;
+    I.inVehicle = true; /* le joueur commence dans son char */
+    console.log("[Infantry] initialisé (inactif, dans le char)");
   };
 
   /* ───── Choisir une classe d'infanterie ───── */
@@ -140,6 +143,7 @@ const Infantry = (function () {
     I.inVehicle = true;
     I.vehicle = tank;
     I.exitPosition = null;
+    I.active = false;
 
     /* Marquer le rôle d'équipage comme occupé */
     if (crew) crew[freeRole] = true;
@@ -200,6 +204,7 @@ const Infantry = (function () {
     soldierMesh.position.set(soldier.x, soldier.z + PLAYER_HEIGHT / 2, soldier.y);
 
     I.inVehicle = false;
+    I.active = true;
     I.vehicle = null;
     I.exitPosition = null;
 
@@ -252,7 +257,7 @@ const Infantry = (function () {
 
   /* ───── Mouvement du soldat ───── */
   I.update = function (dt, input) {
-    if (!I.enabled || I.dead) return;
+    if (!I.enabled || !I.active || I.dead) return;
 
     /* Si dans un véhicule, le soldat est passif */
     if (I.inVehicle) {
