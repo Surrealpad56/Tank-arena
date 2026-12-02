@@ -189,7 +189,16 @@ const HUD = (function () {
     refreshDamageUI();
     hitMarker();
   };
-
+/* ───── État global du char local ───── */
+function globalState(t) {
+    if (!t || t.destroyed) return { cls: "dead", txt: "DÉTRUIT" };
+    const I = t.int; if (!I) return { cls: "ok", txt: "OPÉRATIONNEL" };
+    const crewOk = Dmg.crewAlive(t), crewTot = Dmg.crewTotal(t);
+    const deadCrit = crewOk <= 1 || I.byId.breech.hp <= 0 || I.byId.engine.hp <= 0 || I.byId.trans.hp <= 0;
+    if (deadCrit) return { cls: "crit", txt: "CRITIQUE" };
+    const anyDmg = I.mods.some(m => m.present && m.hp < 0.999);
+    return anyDmg ? { cls: "dmg", txt: "ENDOMMAGÉ" } : { cls: "ok", txt: "OPÉRATIONNEL" };
+}
   /* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
 /* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
 function refreshDamageUI() {
