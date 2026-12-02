@@ -9,7 +9,8 @@ const SECTIONS = [
   { id: "career", n: "05", label: "Carrière", title: "Carrière", el: "s-career", mod: SecCareer },
   { id: "settings", n: "06", label: "Réglages", title: "Réglages", el: "s-settings", mod: SecSettings },
   { id: "atelier", n: "07", label: "Atelier", title: "Atelier de chars", el: "s-atelier", mod: SecAtelier },
-  { id: "compte", n: "08", label: "Compte", title: "Compte, sauvegarde et amis", el: "s-compte", mod: SecCompte }
+  { id: "compte", n: "08", label: "Compte", title: "Compte, sauvegarde et amis", el: "s-compte", mod: SecCompte },
+  { id: "infanterie", n: "09", label: "Infanterie", title: "Classe d'infanterie", el: "s-infanterie", mod: SecInfanterie }
 ];
 const Nav = {
   cur: null,
@@ -32,6 +33,7 @@ function refreshHeader() {
   $("#p-lvl").textContent = L.level; $("#p-xpfill").style.width = Math.round(L.into / L.next * 100) + "%";
   $("#p-xp").textContent = fmt(Store.xp()) + " XP";
   $("#sel-chip-name").textContent = t; $("#sel-chip-cat").textContent = I.nation.name + " · rang " + ROMAN[I.tier] + " · " + I.cat;
+  $("#sel-inf-name").textContent = InfantryClasses.get(Store.infantryClass()).name; $("#sel-inf-cat").textContent = Store.infantryClass();
   // pastilles de notification
   const rs = Object.keys(TECH_TREE).some(n => Store.canResearch(n) && Store.xp() >= TECH_TREE[n].cost);
   $(`.nv[data-id=research] .dot`).classList.toggle("hidden", !rs);
@@ -47,6 +49,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const lockName = () => { nm.value = Store.name(); nm.disabled = Account.loggedIn(); nm.title = Account.loggedIn() ? "Nom de votre compte" : ""; };     // connecté : le nom est celui du compte
   Account.on(() => { lockName(); refreshHeader(); }); lockName();
   $("#sel-chip").onclick = () => Nav.go("hangar");
-  window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== Nav.cur) Nav.go(id); });
+  $("#sel-inf").onclick = () => Nav.go("infanterie");
+  window.addEventListener("hashchange", () => { const id = location.slice(1); if (id && id !== Nav.cur) Nav.go(id); });
   Nav.go(location.hash.slice(1) || "hq");
 });

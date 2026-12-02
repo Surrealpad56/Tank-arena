@@ -66,6 +66,18 @@ const Store = (function () {
   S.name = () => L.getItem("PlayerName") || "Recrue";
   S.setName = (v) => L.setItem("PlayerName", (v || "").trim().slice(0, 16) || "Recrue");
 
+  /* ───── Classe d'infanterie ───── */
+  S.infantryClass = function () {
+    let c = L.getItem("SelectedInfantryClass");
+    if (!INFANTRY_CLASSES[c]) c = "rifleman";
+    return c;
+  };
+  S.setInfantryClass = function (c) {
+    if (!INFANTRY_CLASSES[c]) return false;
+    L.setItem("SelectedInfantryClass", c);
+    return true;
+  };
+
   /* ───── Statistiques ───── */
   S.stats = function () {
     const p = int("stat_parties"), w = int("stat_wins"), k = int("stat_kills"), d = int("stat_deaths"), sh = int("stat_shots"), hi = int("stat_hits"), dm = int("stat_damage");
