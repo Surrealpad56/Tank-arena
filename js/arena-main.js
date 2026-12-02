@@ -22,10 +22,10 @@ function spawnLocalPlayer() {
 function populateBots() {
   const cfg = ARENA_CFG;
   const keys = [];
-  const mine = teamId || "A", other = mine === "A" ? "B" : "A";
+  const mine = teamId || "A", other = mine === "A" ? "B" : "A";      // alliés = équipe du joueur, ennemis = l'autre
   for (let i = 0; i < cfg.allies; i++) keys.push([mine, i, pickBotKey()]);
   for (let i = 0; i < cfg.enemies; i++) keys.push([other, i, pickBotKey()]);
-  if (cfg.mode === "campaign" && cfg.mission && cfg.mission.enemyTanks) { /* déjà géré par pickBotKey */ }
+  if (cfg.mode === "campaign" && cfg.mission && cfg.mission.enemyTanks) { /* déjà géré par pickBotKey (enemyTanks) */ }
   return keys;
 }
 
@@ -38,83 +38,80 @@ async function boot() {
     initAudio();
     if (ARENA_CFG.mode === "multi") { HUD.setLoading(0.01, "Connexion au salon…"); await Net.connect(); teamId = Net.team || "A"; }
     await World.init(canvas, (p, text) => HUD.setLoading(p * 0.8, text));
-    HUD.setLoading(0.82, "Chars…");
-    selectedKey = ARENA_CFG.tank || selectedKey || "ger_pzkpfw_vi_tiger_e";
-    if (!selectedAmmos || !selectedAmmos.length) selectedAmmos = ["ap", "he"];
+    // Petit délai pour laisser le monde se stabiliser avant l'analyse de la carte
+    await new Promise(r => setTimeout(r, 200));
+    if (typeof InfantryMap !== "undefined" && InfantryMap.enabled) {
+      InfantryMap.init();
+      InfantryMap.analyzeMap();
+    }
+    FX.init(World.S.scene, World.S.camera, World.S.renderer);
+    if (typeof Infantry !== "undefined") Infantry.init(World.S.scene, World.S.camera, World.S.renderer);
+    HUD.setLoading(0.82, "Chargement des véhicules…");
+    const bots = (ARENA_CFG.mode === "multi" && !Net.host) ? [] : populateBots();
+    const keys = new Set([selectedKey, ...bots.map(b => b[2])]);
+    await Promise.all([...keys].map(k => TankModels.loadModelFor(k)));
+    HUD.setLoading(0.92, "Mise en place des équipes…");
+    await new Promise(r => setTimeout(r, 0));
     spawnLocalPlayer();
-    items.push(localTank);
-    if (ARENA_CFG.mode !== "test" || ARENA_CFG.allies || ARENA_CFG.enemies) {
-      const botKeys = populateBots();
-      for (const [team, idx, key] of botKeys) {
-        const sp = getSpawnPoint(team, idx, 6);
-        const bot = new Tank(sp.x, sp.y, TankModules, team, key);
-        bot.alphaTank = bot.pAT = sp.heading; bot.alphaTurret = bot.pATu = sp.heading - Math.PI / 2;
-        bot._playerName = "Bot " + (idx + 1);
-        bot.setTeam(team);
-        bot.isBot = true;
-        items.push(bot);
-      }
-    }
-    if (ARENA_CFG.mode === "multi") {
-      Net.pushBots && Net.pushBots();
-      HUD.setLoading(0.9, "Synchronisation…");
-    }
+    bots.forEach(([team, i, key]) => { const b = spawnBot(team, i, 6, key); if (ARENA_CFG.mode === "test" && team === "B") placeTestTarget(b, i, ARENA_CFG.enemies); Net.regBot(b); });
+    if (Net.on) Net.populate();
+    HUD.prepareMinimap();
     setupControls(canvas);
-    if (typeof Infantry !== "undefined" && Infantry.init) {
-      try { Infantry.init(World.S.scene, World.S.camera, World.S.renderer); } catch (e) { console.warn("[Infantry]", e); }
-    }
+    window.addEventListener("resize", World.resize);
+    if (typeof InfantryRepair !== "undefined") InfantryRepair.init();
+    if (typeof InfantryMortar !== "undefined") InfantryMortar.init();
+    if (typeof InfantrySpawn !== "undefined") InfantrySpawn.init();
+    if (typeof InfantryMap !== "undefined") InfantryMap.init();
+    if (typeof InfantryOpt !== "undefined") InfantryOpt.init();
     HUD.setLoading(1, "Prêt");
-    setTimeout(() => { HUD.hideLoading(); HUD.showPause(true); }, 300);
-    if (AUTO) { Game.started = true; Game.paused = false; HUD.showPause(false); }
-    try { setTimeout(() => HUD.toast("Météo : " + Weather.cond.label + " · " + Weather.tod.label), 1800); } catch (e) { }
-    _running = true; _last = performance.now();
-    requestAnimationFrame(frame);
+    HUD.hideLoading();
+    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+      Infantry.setClass("rifleman");
+    }
+    beginPlay();
   } catch (e) {
-    console.error("[boot]", e);
-    HUD.setLoading(0, "Erreur : " + (e && e.message ? e.message : e));
+    console.error(e); HUD.setLoading(0, "Erreur : " + (e && e.message || e));
   }
 }
 
-function respawnLocalPlayer() {
-  const sp = getSpawnPoint(teamId, Math.floor(Math.random() * 6), 6);
-  localTank.respawn(sp.x, sp.y, sp.heading);
-  HUD.setRespawn("");
-}
-
-function respawnBot(bot) {
-  const sp = getSpawnPoint(bot.teamId, Math.floor(Math.random() * 6), 6);
-  bot.respawn(sp.x, sp.y, sp.heading);
+function beginPlay() {
+  try { setTimeout(() => HUD.toast("Météo : " + Weather.cond.label + " · " + Weather.tod.label), 1800); } catch (e) { }
+  try { HUD.toast("Météo : " + Weather.cond.label + " · " + Weather.tod.label); } catch (e) { }
+  if (AUTO) { Game.started = true; Game.paused = false; HUD.showPause(false); return; }
+  if (ARENA_CFG.mode === "test" && !document.getElementById("b-test")) {
+    /* panneau test optionnel */
+  }
+  HUD.showPause(true);
+  _last = performance.now();
+  requestAnimationFrame(frame);
 }
 
 function simStep() {
   if (gameOver) return;
   applyPlayerInput();
-  for (const it of items) {
-    if (it instanceof Tank) {
-      if (it.isBot && !it.destroyed) it.botUpdate && it.botUpdate(STEP);
-      it.sim(STEP);
-      if (it.destroyed && it._respawnIn > 0 && it !== localTank && ARENA_CFG.mode !== "deathmatch") {
-        if (--it._respawnIn === 0 && !gameOver) respawnBot(it);
-      }
-    }
+  for (const it of items) if (it instanceof Tank) tickEnemySpotting(it);
+  for (const it of [...items]) {
+    if (it instanceof Tank) it.sim(STEP);
+    if (it instanceof Tank && it.destroyed && it._respawnIn > 0 && it !== localTank && ARENA_CFG.mode !== "deathmatch") { if (--it._respawnIn === 0 && !gameOver) respawnBot(it); }
+    if (it instanceof Tank && it.destroyed && ARENA_CFG.mode === "deathmatch") it._respawnIn = 0;
   }
+  if (Net.on) Net.tick();
   if (localTank.destroyed && localTank._respawnIn > 0) {
-    localTank._respawnIn--;
-    HUD.setRespawn("Réapparition dans " + Math.ceil(localTank._respawnIn / 60) + " s");
+    localTank._respawnIn--; HUD.setRespawn("Réapparition dans " + Math.ceil(localTank._respawnIn / 60) + " s");
     if (localTank._respawnIn === 0) respawnLocalPlayer();
   }
-  if (typeof Net !== "undefined" && Net.on) Net.tick && Net.tick(STEP);
-  Rules && Rules.tick && Rules.tick(STEP);
+  if (typeof Rules !== "undefined" && Rules.tick) Rules.tick(STEP);
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - _last) / 1000; _last = now; if (dt > 0.25) dt = 0.25; if (dt <= 0) dt = 0.0001;
-  const live = !Game.paused || (typeof Net !== "undefined" && Net.on);
+  const live = !Game.paused || Net.on;   // en multijoueur la partie ne s'arrête pas
   if (live) { _acc += dt; let n = 0; while (_acc >= STEP && n < 5) { simStep(); _acc -= STEP; n++; } if (n === 5) _acc = 0; }
   _time += dt;
   const a = live ? _acc / STEP : 1, fdt = live ? dt : 0;
   const S = World.S;
+  // vues
   for (const it of items) if (it instanceof Tank) {
     it.syncView(a, fdt);
     if (it !== localTank) it.view.setVisible(it.teamId === localTank.teamId || (it.spotLevel || 0) >= 2 || it.destroyed);
@@ -124,6 +121,7 @@ function frame(now) {
   Cam.computeAim();
   if (!localTank.destroyed) {
     localTank.aimTarget = Cam.aim;
+    // Trajectoire réelle pour l'indicateur PEN/BLOQ (calcul coûteux, 8 Hz suffisent).
     if (!frame._pred || now - frame._pred > 125) { frame._pred = now; Cam.predictImpact(); }
   } else if (Cam.impact) { Cam.impact.valid = false; }
   if (localTank && localTank.view && localTank.view.root) World.update(_time, localTank.view.root.position);
