@@ -68,29 +68,39 @@ const Infantry = (function () {
   let worldRenderer = null;
 
   /* ───── Initialisation ───── */
+  /* ───── Initialisation ───── */
   I.init = function (scene, camera, renderer) {
+    if (!scene || !camera || !renderer) {
+      console.warn("[Infantry] DOM/Three.js pas prêt, report");
+      setTimeout(() => I.init(scene, camera, renderer), 100);
+      return;
+    }
+
     worldScene = scene;
     worldCamera = camera;
     worldRenderer = renderer;
 
-    /* Créer le soldat (placeholder : cylindre compatible Three.js r125) */
-    const geo = new THREE.CylinderGeometry(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_HEIGHT, 8);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
-    soldierMesh = new THREE.Mesh(geo, mat);
-    soldierMesh.castShadow = true;
-    soldierMesh.receiveShadow = true;
-    soldierMesh.frustumCulled = false;
-    scene.add(soldierMesh);
+    /* Créer le soldat (placeholder capsule pour l'instant) */
+    try {
+      const geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
+      soldierMesh = new THREE.Mesh(geo, mat);
+      soldierMesh.castShadow = true;
+      soldierMesh.receiveShadow = true;
+      soldierMesh.frustumCulled = false;
+      scene.add(soldierMesh);
 
-    /* Pivot de caméra TPS */
-    cameraPivot = new THREE.Object3D();
-    scene.add(cameraPivot);
+      /* Pivot de caméra TPS */
+      cameraPivot = new THREE.Object3D();
+      scene.add(cameraPivot);
+    } catch (e) {
+      console.warn("[Infantry] Erreur création mesh:", e.message);
+      soldierMesh = null;
+      cameraPivot = null;
+    }
 
-    soldierMesh.visible = false;
     I.enabled = true;
-    I.active = false;
-    I.inVehicle = true; /* le joueur commence dans son char */
-    console.log("[Infantry] initialisé (inactif, dans le char)");
+    console.log("[Infantry] initialisé");
   };
 
   /* ───── Choisir une classe d'infanterie ───── */
