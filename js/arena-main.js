@@ -44,9 +44,6 @@ async function boot() {
       InfantryMap.init();
       InfantryMap.analyzeMap();
     }
-    if (typeof InfantryMap !== "undefined" && InfantryMap.enabled) {
-      InfantryMap.analyzeMap();
-    }
     FX.init(World.S.scene, World.S.camera, World.S.renderer);
     if (typeof Infantry !== "undefined") Infantry.init(World.S.scene, World.S.camera, World.S.renderer);
     HUD.setLoading(0.82, "Chargement des véhicules…");
@@ -142,7 +139,7 @@ function frame(now) {
   FX.update(live ? dt : 0); Dmg.update(live ? dt : 0);
   updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE));
   HUD.update(dt, S.camera, Rules);
-  if (typeof Infantry !== "undefined" && Infantry.enabled && Infantry.active) Infantry.update(dt, Input);
+  if (typeof Infantry !== "undefined" && Infantry.enabled) Infantry.update(dt, Input);
   if (typeof InfantryWeapons !== "undefined" && InfantryWeapons.enabled) InfantryWeapons.update(dt);
   World.render();
 }
