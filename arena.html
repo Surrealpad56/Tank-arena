@@ -33,23 +33,19 @@
         <div id="sc-mid"><span id="sc-mode" class="disp">—</span><span id="sc-obj" class="num">—</span></div>
         <div class="team b"><b id="sc-b" class="num">0</b><span class="tl disp">Ennemis</span></div>
       </div>
-      <!-- Dégâts infligés aux ennemis : compact, lisible, différencié des dégâts subis -->
       <div id="dmg-out" class="cut">
         <span class="dmg-out-label">🎯</span><span id="dmg-out-val" class="num">0 dmg · 0 pen · 0 destr</span>
       </div>
       <canvas id="compass" width="520" height="34"></canvas>
     </div>
 
-    <!-- Minicarte -->
     <div id="mini" class="cut">
       <canvas id="minimap" width="240" height="252"></canvas>
       <div id="mini-cap" class="disp"><span id="mini-theme">—</span><span id="fps" class="num hidden"></span></div>
     </div>
 
-    <!-- Journal d'événements -->
     <div id="feed"></div>
 
-    <!-- Centre : viseur -->
     <div id="center">
       <div id="aim" class="neutral"><i></i></div>
       <div id="gun-mark" class="cut" style="display:none"><span></span></div>
@@ -58,7 +54,6 @@
       <div id="target-info"></div>
     </div>
 
-    <!-- Lunette -->
     <div id="scope" class="hidden">
       <svg id="scope-ret"></svg>
       <div id="sc-info" class="num">
@@ -69,10 +64,8 @@
       </div>
     </div>
 
-    <!-- Marqueurs -->
     <div id="markers"></div>
 
-    <!-- Bas gauche : véhicule -->
     <div id="veh" class="cut">
       <div id="veh-body">
         <div class="veh-head"><b id="veh-name" class="disp">—</b><span id="veh-cat" class="num">—</span></div>
@@ -94,7 +87,6 @@
       </div>
     </div>
 
-    <!-- Infanterie -->
     <div id="inf" class="cut hidden">
       <div class="inf-head"><span id="inf-class" class="num">—</span></div>
       <div class="inf-bars">
@@ -106,11 +98,9 @@
       </div>
     </div>
 
-    <!-- Mortier / réparation panels -->
     <div id="mortar-panel" class="cut hidden"><span id="mortar-ammo">0</span> · <span id="mortar-shell">—</span> · <span id="mortar-angle">0°</span><span id="mortar-status"></span></div>
     <div id="repair-panel" class="cut hidden"><div id="repair-module">—</div><div class="bar"><div id="repair-progress-bar"></div></div><span id="repair-progress-text">0%</span><span id="repair-status-text"></span></div>
 
-    <!-- Rapport d'impact -->
     <div id="rep" class="cut hidden">
       <canvas id="rep-cv" width="170" height="170"></canvas>
       <div id="rep-title">—</div><div id="rep-sub">—</div>
@@ -119,14 +109,12 @@
       <div id="rep-stats" class="num">—</div>
     </div>
 
-    <!-- Munitions -->
     <div id="ammo" class="cut">
       <div id="slot1" class="slot"><b id="an1">—</b><span id="ap1" class="num"></span></div>
       <div id="slot2" class="slot"><b id="an2">—</b><span id="ap2" class="num"></span></div>
       <div id="reload"><div id="reload-fill"></div><span id="reload-txt" class="num">PRÊT</span></div>
     </div>
 
-    <!-- Respawn / toast -->
     <div id="respawn" class="hidden"><div class="rt">Véhicule détruit</div><div id="respawn-txt" class="num"></div></div>
     <div id="toast" class="hidden"></div>
   </div>
@@ -142,13 +130,11 @@
     <button id="t-pause" class="disp">Ⅱ</button>
   </div>
 
-  <!-- Loading / pause / wait / end -->
   <div id="loading"><div class="ld-card cut"><div class="ld-tag disp">Chargement</div><h2 id="ld-title">Tank Arena</h2><div id="ld-sub" class="num">—</div><div class="ld-bar"><div id="ld-fill"></div></div><div id="ld-step" class="num">0 %</div></div></div>
   <div id="pause" class="hidden"><div class="pa-card cut"><div class="ld-tag disp">Prêt au combat</div><h2>Commandes</h2><div id="keys-grid"></div><div class="pa-btns"><button class="btn primary disp" id="b-resume">Prendre le commandement</button><button class="btn disp" id="b-quit">Quitter</button></div></div></div>
   <div id="wait" class="hidden"><div class="pa-card cut"><h2 id="wait-title">—</h2><div id="wait-body"></div><button class="btn disp" id="b-wait-quit">Quitter</button></div></div>
   <div id="end" class="hidden"></div>
 
-  <!-- Scripts -->
   <script src="js/account.js"></script>
   <script src="js/vendor/three.min.js"></script>
   <script src="js/shared-data.js"></script>

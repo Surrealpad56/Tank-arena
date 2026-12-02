@@ -189,63 +189,63 @@ const HUD = (function () {
     refreshDamageUI();
     hitMarker();
   };
-/* ───── État global du char local ───── */
-function globalState(t) {
-    if (!t || t.destroyed) return { cls: "dead", txt: "DÉTRUIT" };
-    const I = t.int; if (!I) return { cls: "ok", txt: "OPÉRATIONNEL" };
-    const crewOk = Dmg.crewAlive(t), crewTot = Dmg.crewTotal(t);
-    const deadCrit = crewOk <= 1 || I.byId.breech.hp <= 0 || I.byId.engine.hp <= 0 || I.byId.trans.hp <= 0;
-    if (deadCrit) return { cls: "crit", txt: "CRITIQUE" };
-    const anyDmg = I.mods.some(m => m.present && m.hp < 0.999);
-    return anyDmg ? { cls: "dmg", txt: "ENDOMMAGÉ" } : { cls: "ok", txt: "OPÉRATIONNEL" };
-}
+
   /* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
-/* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
-function refreshDamageUI() {
+  function refreshDamageUI() {
     const t = localTank;
-    const st = globalState(t);
 
     const vehCanvas = document.getElementById("veh-view");
     if (!vehCanvas) return;
     const vehCtx = vehCanvas.getContext("2d");
 
-    if (t && t.int && el.vehView) {
-        // Dessin de la silhouette + modules sur le canvas du panneau Véhicule
-        Dmg.drawTank(el.vehView, 100, 100, t, null);
+    if (t && t.int) {
+      const I = t.int;
+      const M = I.byId;
 
-        // Barres de vie : seulement si un module est endommagé ou incendie (moins d'encombrement)
-        const I = t.int, worst = ids => { let w = 1; for (const i of ids) w = Math.min(w, I.byId[i] ? I.byId[i].hp : 1); return w; };
-        const cls = hp => hp <= 0 ? "dead" : hp < 0.999 ? "dmg" : "";
-        const crewTot = Dmg.crewTotal(t), crewOk = Dmg.crewAlive(t);
-        const racks = I.mods.filter(m => m.kind === "ammo").map(m => m.id), fuel = ["fuelL", "fuelR"];
-        const anyDmg = I.mods.some(m => m.present && m.hp < 0.999) || crewOk < crewTot;
-        const rows = [
-            ["Équipage", crewOk <= 1 ? 0 : crewOk < crewTot ? 0.5 : 1],
-            ["Moteur", I.byId.engine.hp],
-            ["Boîte", I.byId.trans.hp],
-            ["Culasse", I.byId.breech.hp],
-            ["Tourelle", I.byId.ring.hp],
-            ["Soutes", worst(racks)],
-            ["Réservoirs", worst(fuel)],
-            ["Ch. G", t.modules.trackLeft ? 1 : 0],
-            ["Ch. D", t.modules.trackRight ? 1 : 0]
-        ];
-        let h = "";
-        rows.forEach(c => {
-            if (c[1] >= 1) return; // module intact : pas de barre
-            const pct = Math.round(c[1] * 100);
-            h += `<div class="veh-row"><span class="veh-lbl">${c[0]}</span><div class="veh-bar"><div class="veh-fill ${cls(c[1])}" style="width:${pct}%"></div></div></div>`;
-        });
-        if (I.fire) h = `<div class="veh-row fire"><span class="veh-lbl">Incendie</span><div class="veh-bar"><div class="veh-fill crit" style="width:100%"></div></div></div>` + h;
-        if (h === "" && !anyDmg) h = `<div class="veh-row ok"><span class="veh-lbl">Tous systèmes OK</span></div>`;
-        const p = el["veh-body"]; // injecter après le canvas
-        if (!p) return;
-        let vb = p.querySelector(".veh-bars");
-        if (!vb) { vb = document.createElement("div"); vb.className = "veh-bars"; p.appendChild(vb); }
-        vb.innerHTML = h;
-        vb.style.display = h === "" ? "none" : "block";
-        // l'état moteur est déjà affiché par #eng-fill dans le panneau Véhicule
+      // Dessin de la silhouette + modules sur le canvas du panneau Véhicule
+      Dmg.drawTank(vehCtx, 100, 100, t, null);
+
+      // Voyants fonctions : rouge = indisponible (module détruit), vert = opérationnel
+      const setLight = (id, ok) => {
+        const b = el[id]; if (!b) return;
+        const dot = b.querySelector(".light-dot");
+        dot.className = "light-dot " + (ok ? "on" : "off");
+      };
+
+      // Avancer : moteur OK + transmission OK + conducteur vivant
+      const driverOk = !M.driver || M.driver.hp > 0;
+      const moveOk = driverOk && M.engine.hp > 0 && M.trans.hp > 0;
+      setLight("light-move", moveOk);
+
+      // Tirer : culasse vivante
+      setLight("light-fire", M.breech.hp > 0);
+
+      // Recharger : chargeur vivant
+      const loaderOk = !M.loader || M.loader.hp > 0;
+      setLight("light-reload", loaderOk);
+
+      // Tourner tourelle : bague vivante + tireur vivant
+      const turretOk = M.ring.hp > 0 && M.gunner.hp > 0;
+      setLight("light-turret", turretOk);
+
+      // Incendie
+      const fireOn = !!I.fire;
+      setLight("light-fireout", !fireOn); // vert = pas d'incendie, rouge = incendie
+      const fireDot = el["light-fireout"]?.querySelector(".light-dot");
+      if (fireDot) fireDot.classList.toggle("blink", fireOn);
+
+      // Réparation en cours
+      if (t._repairing && t._repairQueue && t._repairQueue.length > 0) {
+        const secs = Math.ceil(Math.max(0, t._repairTimer) / 60);
+        const current = t._repairQueue[0];
+        el["repair-status"].classList.remove("hidden");
+        el["repair-time"].textContent = secs;
+        el["repair-modules"].textContent = (current ? current.label : "?") + " (" + t._repairQueue.length + " restant)";
+      } else {
+        el["repair-status"].classList.add("hidden");
+      }
     }
+
     drawOutgoingHistory();
     if (t && el["rep-stats"]) el["rep-stats"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
     if (el["dmg-out-val"]) el["dmg-out-val"].textContent = outgoingStats.dmg + " dmg · " + outgoingStats.pen + " pen · " + outgoingStats.kills + " destr";
@@ -266,25 +266,26 @@ function refreshDamageUI() {
 
   function updateInfantryHUD() {
     if (!el["inf-health"]) return;
+
     const pct = Math.round((Infantry.health / Infantry.maxHealth) * 100);
     const stam = Math.round((Infantry.stamina / Infantry.maxStamina) * 100);
-    el["inf-health"].style.width = pct + "%";
-    el["inf-health-val"].textContent = Infantry.health;
-    el["inf-stamina"].style.width = stam + "%";
-    el["inf-stamina-val"].textContent = Infantry.stamina;
-    if (Infantry.currentWeapon) {
-      el["inf-weapon"].textContent = Infantry.currentWeapon.key;
-      el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
-    }
-    el["inf-grenades"].textContent = Infantry.grenades;
+    if (el["inf-health"]) el["inf-health"].style.width = pct + "%";
+    if (el["inf-health-val"]) el["inf-health-val"].textContent = Infantry.health;
+    if (el["inf-stamina"]) el["inf-stamina"].style.width = stam + "%";
+    if (el["inf-stamina-val"]) el["inf-stamina-val"].textContent = Infantry.stamina;
+
+    if (Infantry.currentWeapon && el["inf-weapon"]) el["inf-weapon"].textContent = Infantry.currentWeapon.key;
+    if (Infantry.currentWeapon && el["inf-ammo"]) el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
+    if (el["inf-grenades"]) el["inf-grenades"].textContent = Infantry.grenades;
+
     if (el["inf-class"]) {
       const cls = InfantryClasses.get(Infantry.classKey);
-      el["inf-class"].textContent = cls ? cls.name : Infantry.classKey;
+      if (cls) el["inf-class"].textContent = cls.name;
     }
 
     /* Affichage panneau réparation */
     const repPanel = document.getElementById("repair-panel");
-    if (repPanel) {
+    if (repPanel && typeof InfantryRepair !== "undefined" && InfantryRepair.enabled) {
       if (InfantryRepair.isRepairing()) {
         repPanel.classList.remove("hidden");
         const prog = document.getElementById("repair-progress-bar");

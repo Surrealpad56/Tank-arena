@@ -135,7 +135,7 @@ function frame(now) {
     // Trajectoire réelle pour l'indicateur PEN/BLOQ (calcul coûteux, 8 Hz suffisent).
     if (!frame._pred || now - frame._pred > 125) { frame._pred = now; Cam.predictImpact(); }
   } else if (Cam.impact) { Cam.impact.valid = false; }
-  if (localTank && localTank.view && localTank.view.root) World.update(_time, localTank.view.root.position);
+  World.update(_time, localTank.view.root.position);
   FX.update(live ? dt : 0); Dmg.update(live ? dt : 0);
   updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE));
   HUD.update(dt, S.camera, Rules);
