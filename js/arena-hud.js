@@ -266,25 +266,26 @@ const HUD = (function () {
 
   function updateInfantryHUD() {
     if (!el["inf-health"]) return;
+
     const pct = Math.round((Infantry.health / Infantry.maxHealth) * 100);
     const stam = Math.round((Infantry.stamina / Infantry.maxStamina) * 100);
-    el["inf-health"].style.width = pct + "%";
-    el["inf-health-val"].textContent = Infantry.health;
-    el["inf-stamina"].style.width = stam + "%";
-    el["inf-stamina-val"].textContent = Infantry.stamina;
-    if (Infantry.currentWeapon) {
-      el["inf-weapon"].textContent = Infantry.currentWeapon.key;
-      el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
-    }
-    el["inf-grenades"].textContent = Infantry.grenades;
+    if (el["inf-health"]) el["inf-health"].style.width = pct + "%";
+    if (el["inf-health-val"]) el["inf-health-val"].textContent = Infantry.health;
+    if (el["inf-stamina"]) el["inf-stamina"].style.width = stam + "%";
+    if (el["inf-stamina-val"]) el["inf-stamina-val"].textContent = Infantry.stamina;
+
+    if (Infantry.currentWeapon && el["inf-weapon"]) el["inf-weapon"].textContent = Infantry.currentWeapon.key;
+    if (Infantry.currentWeapon && el["inf-ammo"]) el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
+    if (el["inf-grenades"]) el["inf-grenades"].textContent = Infantry.grenades;
+
     if (el["inf-class"]) {
       const cls = InfantryClasses.get(Infantry.classKey);
-      el["inf-class"].textContent = cls ? cls.name : Infantry.classKey;
+      if (cls) el["inf-class"].textContent = cls.name;
     }
 
     /* Affichage panneau réparation */
     const repPanel = document.getElementById("repair-panel");
-    if (repPanel) {
+    if (repPanel && typeof InfantryRepair !== "undefined" && InfantryRepair.enabled) {
       if (InfantryRepair.isRepairing()) {
         repPanel.classList.remove("hidden");
         const prog = document.getElementById("repair-progress-bar");

@@ -29,12 +29,25 @@ const InfantryMap = (function () {
   /* ───── Initialisation ───── */
   M.init = function () {
     M.enabled = true;
+    
+    /* Attendre que MAP_WIDTH/MAP_HEIGHT soient définis */
+    if (typeof MAP_WIDTH === "undefined" || typeof MAP_HEIGHT === "undefined") {
+      console.warn("[InfantryMap] MAP_WIDTH/MAP_HEIGHT non définis, report");
+      setTimeout(() => M.init(), 100);
+      return;
+    }
+    
     console.log("[InfantryMap] initialisé");
   };
 
   /* ───── Analyser une carte et générer les points d'infanterie ───── */
-  M.analyzeMap = function (mapDefs) {
+  M.analyzeMap = function () {
     if (!M.enabled) return;
+
+    if (typeof MAP_WIDTH === "undefined" || typeof MAP_HEIGHT === "undefined") {
+      console.warn("[InfantryMap] MAP_WIDTH/MAP_HEIGHT non définis");
+      return;
+    }
 
     M.coverPoints = [];
     M.trenchZones = [];
@@ -47,13 +60,10 @@ const InfantryMap = (function () {
     if (typeof OBSTACLES !== "undefined") {
       for (const obs of OBSTACLES) {
         if (obs.type === "building") {
-          /* Bâtiment : ajouter des entrées sur chaque côté */
           M.addBuildingEntry(obs);
         } else if (obs.type === "hedge" || obs.type === "rock") {
-          /* Haie ou rocher : couverture pour l'infanterie */
           M.addCoverPoint(obs.x + obs.w / 2, obs.y + obs.h / 2, obs.type);
         } else if (obs.type === "trench") {
-          /* Tranchée */
           M.trenchZones.push({
             x: obs.x, y: obs.y, w: obs.w, h: obs.h,
           });

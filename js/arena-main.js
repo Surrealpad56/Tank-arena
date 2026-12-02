@@ -38,7 +38,10 @@ async function boot() {
     initAudio();
     if (ARENA_CFG.mode === "multi") { HUD.setLoading(0.01, "Connexion au salon…"); await Net.connect(); teamId = Net.team || "A"; }
     await World.init(canvas, (p, text) => HUD.setLoading(p * 0.8, text));
+    // Petit délai pour laisser le monde se stabiliser avant l'analyse de la carte
+    await new Promise(r => setTimeout(r, 200));
     if (typeof InfantryMap !== "undefined" && InfantryMap.enabled) {
+      InfantryMap.init();
       InfantryMap.analyzeMap();
     }
     FX.init(World.S.scene, World.S.camera, World.S.renderer);

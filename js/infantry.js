@@ -69,22 +69,34 @@ const Infantry = (function () {
 
   /* ───── Initialisation ───── */
   I.init = function (scene, camera, renderer) {
+    if (!scene || !camera || !renderer) {
+      console.warn("[Infantry] DOM/Three.js pas prêt, report");
+      setTimeout(() => I.init(scene, camera, renderer), 100);
+      return;
+    }
+
     worldScene = scene;
     worldCamera = camera;
     worldRenderer = renderer;
 
     /* Créer le soldat (placeholder capsule pour l'instant) */
-    const geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
-    soldierMesh = new THREE.Mesh(geo, mat);
-    soldierMesh.castShadow = true;
-    soldierMesh.receiveShadow = true;
-    soldierMesh.frustumCulled = false;
-    scene.add(soldierMesh);
+    try {
+      const geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
+      soldierMesh = new THREE.Mesh(geo, mat);
+      soldierMesh.castShadow = true;
+      soldierMesh.receiveShadow = true;
+      soldierMesh.frustumCulled = false;
+      scene.add(soldierMesh);
 
-    /* Pivot de caméra TPS */
-    cameraPivot = new THREE.Object3D();
-    scene.add(cameraPivot);
+      /* Pivot de caméra TPS */
+      cameraPivot = new THREE.Object3D();
+      scene.add(cameraPivot);
+    } catch (e) {
+      console.warn("[Infantry] Erreur création mesh:", e.message);
+      soldierMesh = null;
+      cameraPivot = null;
+    }
 
     I.enabled = true;
     console.log("[Infantry] initialisé");
