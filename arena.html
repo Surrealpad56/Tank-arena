@@ -21,12 +21,9 @@
 <body>
   <canvas id="Game"></canvas>
 
-  <!-- ───────── HUD ───────── -->
   <div id="hud" class="hidden">
     <div id="vignette"></div>
     <div id="hit-ring"></div>
-
-    <!-- Haut : score et boussole -->
     <div id="top">
       <div id="score" class="cut">
         <div class="team a"><span class="tl disp">Alliés</span><b id="sc-a" class="num">0</b></div>
@@ -38,14 +35,11 @@
       </div>
       <canvas id="compass" width="520" height="34"></canvas>
     </div>
-
     <div id="mini" class="cut">
       <canvas id="minimap" width="240" height="252"></canvas>
       <div id="mini-cap" class="disp"><span id="mini-theme">—</span><span id="fps" class="num hidden"></span></div>
     </div>
-
     <div id="feed"></div>
-
     <div id="center">
       <div id="aim" class="neutral"><i></i></div>
       <div id="gun-mark" class="cut" style="display:none"><span></span></div>
@@ -53,7 +47,6 @@
       <div id="penetration" class="penetration hidden"></div>
       <div id="target-info"></div>
     </div>
-
     <div id="scope" class="hidden">
       <svg id="scope-ret"></svg>
       <div id="sc-info" class="num">
@@ -63,9 +56,7 @@
         <span id="sc-zoom">—</span>
       </div>
     </div>
-
     <div id="markers"></div>
-
     <div id="veh" class="cut">
       <div id="veh-body">
         <div class="veh-head"><b id="veh-name" class="disp">—</b><span id="veh-cat" class="num">—</span></div>
@@ -86,7 +77,6 @@
         <div id="repair-status" class="hidden"><span id="repair-time">0</span>s · <span id="repair-modules">—</span></div>
       </div>
     </div>
-
     <div id="inf" class="cut hidden">
       <div class="inf-head"><span id="inf-class" class="num">—</span></div>
       <div class="inf-bars">
@@ -97,10 +87,8 @@
         <div class="inf-row"><span>Gren.</span><span id="inf-grenades" class="inf-val">0</span></div>
       </div>
     </div>
-
     <div id="mortar-panel" class="cut hidden"><span id="mortar-ammo">0</span> · <span id="mortar-shell">—</span> · <span id="mortar-angle">0°</span><span id="mortar-status"></span></div>
     <div id="repair-panel" class="cut hidden"><div id="repair-module">—</div><div class="bar"><div id="repair-progress-bar"></div></div><span id="repair-progress-text">0%</span><span id="repair-status-text"></span></div>
-
     <div id="rep" class="cut hidden">
       <canvas id="rep-cv" width="170" height="170"></canvas>
       <div id="rep-title">—</div><div id="rep-sub">—</div>
@@ -108,13 +96,11 @@
       <ul id="rep-hits"></ul>
       <div id="rep-stats" class="num">—</div>
     </div>
-
     <div id="ammo" class="cut">
       <div id="slot1" class="slot"><b id="an1">—</b><span id="ap1" class="num"></span></div>
       <div id="slot2" class="slot"><b id="an2">—</b><span id="ap2" class="num"></span></div>
       <div id="reload"><div id="reload-fill"></div><span id="reload-txt" class="num">PRÊT</span></div>
     </div>
-
     <div id="respawn" class="hidden"><div class="rt">Véhicule détruit</div><div id="respawn-txt" class="num"></div></div>
     <div id="toast" class="hidden"></div>
   </div>
