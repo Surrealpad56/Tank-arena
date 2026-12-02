@@ -250,12 +250,21 @@ const Infantry = (function () {
       return;
     }
     worldScene = scene; worldCamera = camera; worldRenderer = renderer;
+    if (typeof THREE !== "undefined" && !I.cameraOffset) I.cameraOffset = new THREE.Vector3(0, 1.2, 0);
     try {
-      if (typeof THREE !== "undefined" && !I.cameraOffset) I.cameraOffset = new THREE.Vector3(0, 1.2, 0);
-      root = buildSoldierRig();
-      root.castShadow = true;
-      scene.add(root);
-      soldierMesh = root;
+      // CapsuleGeometry depuis Three r125 — fallback cylindre si absent
+      let geo;
+      if (typeof THREE.CapsuleGeometry === "function") {
+        geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
+      } else {
+        geo = new THREE.CylinderGeometry(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_HEIGHT, 8);
+      }
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
+      soldierMesh = new THREE.Mesh(geo, mat);
+      soldierMesh.castShadow = true;
+      soldierMesh.receiveShadow = true;
+      soldierMesh.frustumCulled = false;
+      scene.add(soldierMesh);
       cameraPivot = new THREE.Object3D();
       scene.add(cameraPivot);
     } catch (e) {
@@ -295,7 +304,7 @@ const Infantry = (function () {
   I.enterVehicle = function (tank) {
     if (!tank || I.inVehicle || I.dead || tank.destroyed) return false;
     I.inVehicle = true; I.vehicle = tank;
-    if (root) root.visible = false;
+    HUD.toast("Entré dans le char");
     return true;
   };
 
@@ -304,81 +313,35 @@ const Infantry = (function () {
     const tank = I.vehicle;
     soldier.x = tank.x + 3; soldier.z = tank.y || 0; soldier.y = PLAYER_HEIGHT / 2;
     I.inVehicle = false; I.vehicle = null;
-    if (root) {
-      root.visible = true;
-      root.position.set(soldier.x, soldier.y, soldier.z);
-    }
+    HUD.toast("Sorti du char");
     return true;
   };
 
-  I.update = function (dt, input) {
-    if (!I.enabled || !root) return;
-
-    if (I.dead) {
-      updateAnimation(dt, input);
-      return;
-    }
-
-    if (I.inVehicle) {
-      if (I.vehicle && I.vehicle.view && I.vehicle.view.root) {
-        root.position.copy(I.vehicle.view.root.position);
-        root.position.y += 1.5;
-        root.visible = false;
-      }
-      return;
-    }
-
-    root.visible = true;
-
-    if (input) {
-      soldier.crouching = !!input.crouch;
-      I.sprinting = !!(input.sprint && I.stamina > 0);
-      if (typeof Cam !== "undefined" && Cam.sniper) I.aiming = true;
-    }
+  I.repairTank = function (tank, module) {
+    if (!I.enabled || I.dead || I.inVehicle) return false;
+    if (typeof InfantryRepair !== "undefined") return InfantryRepair.startRepair(tank, module);
+    return false;
+  };
+  I.dropWeapon = function () { if (I.currentWeapon) I.currentWeapon.equipped = false; };
+  I.pickupWeapon = function () { if (I.currentWeapon) I.currentWeapon.equipped = true; };
 
     let moveSpeed = MOVE_SPEED;
     if (soldier.crouching) moveSpeed = CROUCH_SPEED;
     else if (I.sprinting && I.stamina > 0) moveSpeed = SPRINT_SPEED;
-
-    if (I.sprinting && input && (input.up || input.down || input.left || input.right)) {
-      I.stamina = Math.max(0, I.stamina - dt * 20);
-      if (I.stamina <= 0) I.sprinting = false;
-    } else {
-      I.stamina = Math.min(I.maxStamina, I.stamina + dt * 10);
-    }
-
-    if (input) {
-      let moveX = 0, moveZ = 0;
-      if (input.up) moveZ -= 1;
-      if (input.down) moveZ += 1;
-      if (input.left) moveX -= 1;
-      if (input.right) moveX += 1;
-      const moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
-      soldier.moving = moveLen > 0.01;
-      if (moveLen > 0) { moveX /= moveLen; moveZ /= moveLen; }
-
-      const cos = Math.cos(soldier.yaw), sin = Math.sin(soldier.yaw);
-      const dx = (moveX * cos + moveZ * sin) * moveSpeed * dt;
-      const dz = (-moveX * sin + moveZ * cos) * moveSpeed * dt;
-      soldier.x += dx;
-      soldier.z += dz;
-
-      if (input.jump && soldier.onGround && I.stamina > 5) {
-        soldier.vy = JUMP_FORCE;
-        soldier.onGround = false;
-        I.stamina = Math.max(0, I.stamina - 5);
-      }
-    }
-
-    if (!soldier.onGround) {
-      soldier.vy -= GRAVITY * dt;
-      soldier.y += soldier.vy * dt;
-      const groundY = PLAYER_HEIGHT / 2;
-      if (soldier.y <= groundY) {
-        soldier.y = groundY;
-        soldier.vy = 0;
-        soldier.onGround = true;
-      }
+    if (I.sprinting) { I.stamina = Math.max(0, I.stamina - dt * 20); if (I.stamina <= 0) I.sprinting = false; }
+    else I.stamina = Math.min(I.maxStamina, I.stamina + dt * 10);
+    let moveX = 0, moveZ = 0;
+    if (input.up) moveZ -= 1; if (input.down) moveZ += 1; if (input.left) moveX -= 1; if (input.right) moveX += 1;
+    const moveLen = Math.sqrt(moveX * moveX + moveZ * moveZ);
+    if (moveLen > 0) { moveX /= moveLen; moveZ /= moveLen; I.moving = true; } else I.moving = false;
+    const yaw = soldier.yaw;
+    const dx = (moveX * Math.cos(yaw) + moveZ * Math.sin(yaw)) * moveSpeed * dt;
+    const dz = (moveX * Math.sin(yaw) - moveZ * Math.cos(yaw)) * moveSpeed * dt;
+    soldier.x += dx; soldier.z += dz;
+    if (input.jump && I.onGround && I.stamina > 10) { soldier.vy = JUMP_FORCE; I.onGround = false; I.stamina = Math.max(0, I.stamina - 10); }
+    if (!I.onGround) {
+      soldier.vy -= GRAVITY * dt; soldier.y += soldier.vy * dt;
+      if (soldier.y <= PLAYER_HEIGHT / 2) { soldier.y = PLAYER_HEIGHT / 2; soldier.vy = 0; I.onGround = true; }
     } else {
       soldier.y = PLAYER_HEIGHT / 2;
     }
@@ -398,7 +361,7 @@ const Infantry = (function () {
   I.fire = function () {
     if (!I.enabled || I.dead || I.inVehicle || !I.currentWeapon) return;
     const w = I.currentWeapon;
-    if (w.ammo <= 0) return;
+    if (w.ammo <= 0) { HUD.toast("Chargeur vide"); return; }
     if (w.ammo > 0) w.ammo--;
     anim.fireT = 0.18;
     I.aiming = true;
@@ -414,12 +377,14 @@ const Infantry = (function () {
     if (!w.data || w.ammo >= w.data.ammo || w.reserve <= 0) return;
     const take = Math.min(w.data.ammo - w.ammo, w.reserve);
     w.ammo += take; w.reserve -= take;
+    HUD.toast("Rechargement");
   };
 
   I.switchWeapon = function (index) {
     if (!I.enabled || I.dead || I.inVehicle || !I.weapons[index]) return;
     I.currentWeapon = I.weapons[index];
     I.weapons.forEach((w, i) => w.equipped = (i === index));
+    HUD.toast("Arme : " + I.currentWeapon.key);
   };
 
   I.getHealth = () => I.health;
@@ -441,12 +406,8 @@ const Infantry = (function () {
   I.die = function () {
     if (I.dead) return;
     I.dead = true;
-    soldier.dead = true;
-    anim.dieT = 0.01;
-    anim.state = "die";
-    setTimeout(() => {
-      if (root && I.dead) root.visible = false;
-    }, 1200);
+    if (soldierMesh) soldierMesh.visible = false;
+    HUD.toast("MORT");
   };
 
   I.respawn = function (x, z) {
@@ -466,6 +427,7 @@ const Infantry = (function () {
 
   I.toggleCamera = function () {
     I.viewMode = I.viewMode === "fps" ? "tps" : "fps";
+    HUD.toast("Vue : " + I.viewMode.toUpperCase());
   };
 
   return I;
