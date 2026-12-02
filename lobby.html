@@ -11,7 +11,7 @@
   </script>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FRONTMARK — Poste de commandement</title>
+  <title>Tank Arena — Poste de commandement</title>
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/lobby.css">
 </head>
@@ -19,9 +19,9 @@
   <div id="app">
     <!-- Rail de navigation -->
     <nav id="rail">
-      <a id="brand" href="#hq" aria-label="FRONTMARK">
+      <a id="brand" href="#hq" aria-label="Tank Arena">
         <svg viewBox="0 0 40 40" width="34" height="34"><path d="M4 30 L4 14 L20 5 L36 14 L36 30 L20 36 Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M11 24 L20 14 L29 24" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
-        <span class="disp">FRONT<br>MARK</span>
+        <span class="disp">Tank<br>Arena</span>
       </a>
       <div id="nav"></div>
       <div id="rail-foot" class="disp">v3 · 3D</div>
@@ -33,6 +33,7 @@
         <div id="crumb"><span id="crumb-idx" class="num">01</span><h1 id="crumb-title" class="disp">Poste de commandement</h1></div>
         <div id="me">
           <button id="sel-chip" class="chip-btn" title="Changer de véhicule"><span id="sel-chip-name" class="disp">—</span><small id="sel-chip-cat">—</small></button>
+<button id="sel-inf" class="chip-btn" title="Classe d'infanterie"><span id="sel-inf-name" class="disp">—</span><small id="sel-inf-cat">—</small></button>
           <div id="profile">
             <input id="p-name" maxlength="16" spellcheck="false" aria-label="Pseudo">
             <div class="lvl"><span class="disp">Niveau</span> <b id="p-lvl" class="num">1</b></div>
@@ -48,7 +49,8 @@
         <section id="s-research" class="sec"></section>
         <section id="s-career" class="sec"></section>
         <section id="s-settings" class="sec"></section>
-<section id="s-compte" class="sec"></section>
+        <section id="s-atelier" class="sec"></section>
+        <section id="s-compte" class="sec"></section>
       </main>
     </div>
   </div>
@@ -74,6 +76,7 @@
   <script src="js/tank-models.js"></script>
   <script src="js/lobby-state.js"></script>
   <script src="js/lobby-3d.js"></script>
+  <script src="js/historical-equipment.js"></script>
   <script src="js/lobby-sections.js"></script>
   <script src="js/lobby-rooms.js"></script>
   <script src="js/lobby-account.js"></script>

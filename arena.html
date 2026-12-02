@@ -14,7 +14,7 @@
   </script>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>FRONTMARK — Combat</title>
+  <title>Tank Arena — Combat</title>
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/arena.css">
 </head>
@@ -46,12 +46,6 @@
       <div id="mini-cap" class="disp"><span id="mini-theme">—</span><span id="fps" class="num hidden"></span></div>
     </div>
 
-    <!-- Schéma du dernier char ennemi touché (haut gauche, petit) -->
-    <div id="foe" class="cut hidden">
-      <div id="foe-head"><span id="foe-name">—</span><span id="foe-crew" class="num">—</span></div>
-      <canvas id="foe-cv" width="260" height="150"></canvas>
-    </div>
-
     <!-- Journal d'événements -->
     <div id="feed"></div>
 
@@ -80,28 +74,116 @@
     <!-- Véhicule -->
     <div id="veh" class="cut">
       <div id="veh-head">
-        <span id="veh-name" class="disp"></span>
-        <span id="veh-cat" class="disp"></span>
+        <span id="veh-name" class="disp">—</span>
+        <span id="veh-cat" class="disp">—</span>
+        <button id="b-panel-veh" class="hud-fold" title="Réduire / afficher les panneaux (N)" aria-label="Réduire les panneaux">–</button>
       </div>
       <div id="veh-body" class="veh-body">
         <canvas id="veh-view" width="100" height="100"></canvas>
-        <div id="veh-stats">
-          <div class="spd"><b id="spd">0</b><span>km/h</span></div>
-          <div class="gear">Rapport <b id="gear">N</b></div>
-          <div class="rpm"><b id="rpm">0</b><span>t/min</span></div>
-          <div id="veh-lights">
-            <div class="light" id="light-move" title="Avancer / Reculer"><div class="light-dot"></div><span class="light-label">AVANCER</span></div>
-            <div class="light" id="light-fire" title="Tirer"><div class="light-dot"></div><span class="light-label">TIRER</span></div>
-            <div class="light" id="light-reload" title="Recharger"><div class="light-dot"></div><span class="light-label">RECHARGER</span></div>
-            <div class="light" id="light-turret" title="Tourner la tourelle"><div class="light-dot"></div><span class="light-label">TOURELLE</span></div>
-            <div class="light" id="light-fireout" title="Incendie"><div class="light-dot"></div><span class="light-label">INCENDIE</span></div>
-          </div>
+        <div id="veh-lights">
+          <div class="light" id="light-move" title="Avancer / Reculer"><div class="light-dot"></div><span class="light-label">AVANCER</span></div>
+          <div class="light" id="light-fire" title="Tirer"><div class="light-dot"></div><span class="light-label">TIRER</span></div>
+          <div class="light" id="light-reload" title="Recharger"><div class="light-dot"></div><span class="light-label">RECHARGER</span></div>
+          <div class="light" id="light-turret" title="Tourner la tourelle"><div class="light-dot"></div><span class="light-label">TOURELLE</span></div>
+          <div class="light" id="light-fireout" title="Incendie"><div class="light-dot"></div><span class="light-label">INCENDIE</span></div>
         </div>
         <div id="repair-status" class="repair-status hidden">Réparation : <span id="repair-time">0</span>s · <span id="repair-modules">0</span></div>
       </div>
     </div>
-    <!-- Panneau TIRS INFLIGÉS (#rep) retiré -->
 
+    <!-- ───── FANTASSIN : santé, arme, munitions ───── -->
+    <div id="inf" class="cut hidden">
+      <div class="dh disp">
+        <span>SOLDAT</span>
+        <span id="inf-class" class="num">—</span>
+        <button id="b-panel-inf" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire les panneaux">–</button>
+      </div>
+      <div class="db">
+        <div class="inf-bar-row">
+          <span class="inf-label">Santé</span>
+          <div class="inf-bar"><div class="inf-fill inf-fill-health" id="inf-health" style="width:100%"></div></div>
+          <span id="inf-health-val" class="inf-val">100</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Endurance</span>
+          <div class="inf-bar"><div class="inf-fill inf-fill-stamina" id="inf-stamina" style="width:100%"></div></div>
+          <span id="inf-stamina-val" class="inf-val">100</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Arme</span>
+          <span id="inf-weapon" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Munitions</span>
+          <span id="inf-ammo" class="inf-val">— / —</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Grenades</span>
+          <span id="inf-grenades" class="inf-val">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───── Réparation de véhicule ───── -->
+    <div id="repair-panel" class="cut hidden">
+      <div class="dh disp">
+        <span>RÉPARATION</span>
+        <span id="repair-status-text" class="num">—</span>
+        <button id="b-panel-repair" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire le panneau">–</button>
+      </div>
+      <div class="db">
+        <div class="inf-bar-row">
+          <span class="inf-label">Module</span>
+          <span id="repair-module" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Progression</span>
+          <div class="inf-bar"><div class="inf-fill inf-fill-repair" id="repair-progress-bar" style="width:0%"></div></div>
+          <span id="repair-progress-text" class="inf-val">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───── Mortier portatif ───── -->
+    <div id="mortar-panel" class="cut hidden">
+      <div class="dh disp">
+        <span>MORTIER</span>
+        <span id="mortar-status" class="num">—</span>
+        <button id="b-panel-mortar" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire le panneau">–</button>
+      </div>
+      <div class="db">
+        <div class="inf-bar-row">
+          <span class="inf-label">Munitions</span>
+          <span id="mortar-ammo" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Type</span>
+          <span id="mortar-shell" class="inf-val">—</span>
+        </div>
+        <div class="inf-bar-row">
+          <span class="inf-label">Élévation</span>
+          <span id="mortar-angle" class="inf-val">—</span>
+        </div>
+      </div>
+    </div>
+
+
+
+    <!-- ───── DÉGÂTS INFLIGÉS (vos tirs) ───── -->
+    <div id="rep" class="cut">
+      <div class="dh disp">
+        <span>TIRS INFLIGÉS</span>
+        <span id="rep-stats" class="num">0 dmg · 0 pen · 0 destr</span>
+        <button id="b-panel-rep" class="hud-fold" title="Réduire / afficher (N)" aria-label="Réduire les panneaux">–</button>
+      </div>
+      <div class="db">
+        <canvas id="rep-cv" width="170" height="170"></canvas>
+        <div>
+          <ul id="rep-hits"></ul>
+          <ul id="rep-list" style="display:none;position:absolute;top:40px;left:0;right:0;background:var(--panel);border:1px solid var(--line);z-index:4;padding:8px;max-height:180px;overflow:auto;"></ul>
+        </div>
+      </div>
+    </div>
 
     <!-- Munitions -->
     <div id="ammo">
@@ -111,15 +193,6 @@
     </div>
 
     <!-- Aide rapide -->
-    <!-- Marqueur de réparation (indépendant du journal) -->
-    <div id="repair-mark" class="hidden" aria-live="polite">
-      <div class="rm-ring"><i id="rm-fill"></i></div>
-      <div class="rm-meta">
-        <span id="rm-time" class="num">—</span>
-        <span id="rm-mod" class="disp">Réparation</span>
-      </div>
-    </div>
-
     <div id="respawn" class="hidden"><div class="disp rt">Véhicule détruit</div><div id="respawn-txt" class="num"></div></div>
     <div id="toast" class="hidden"></div>
   </div>
@@ -130,7 +203,7 @@
     <div id="t-reload" aria-live="polite"><span id="t-reload-label">CANON</span><div><i id="t-reload-fill"></i></div></div>
     <button id="t-fire" class="disp">TIR</button>
     <button id="t-snipe" class="disp">VISÉE</button>
-    <button id="t-repair" class="disp" disabled aria-disabled="true" title="Appuyer une fois pour réparer (à l’arrêt)">RÉPARER</button>
+    <button id="t-repair" class="disp" disabled aria-disabled="true" title="Réparation disponible à l’arrêt">RÉPARER</button>
     <button id="t-ammo" class="disp">OBUS</button>
     <button id="t-pause" class="disp">Ⅱ</button>
   </div>
@@ -173,6 +246,7 @@
   <script src="js/account.js"></script>
   <script src="js/vendor/three.min.js"></script>
   <script src="js/shared-data.js"></script>
+  <script src="js/historical-equipment.js"></script>
   <script src="js/tank-catalog.js"></script>
   <script src="js/roster-wt.js"></script>
   <script src="js/settings.js"></script>
@@ -197,6 +271,16 @@
   <script src="js/arena-combat.js"></script>
   <script src="js/net.js"></script>
   <script src="js/arena-controls.js"></script>
+  <script src="js/infantry.js"></script>
+  <script src="js/infantry-weapons.js"></script>
+  <script src="js/infantry-damage.js"></script>
+  <script src="js/infantry-anti-tank.js"></script>
+  <script src="js/infantry-vehicle-mg.js"></script>
+  <script src="js/infantry-repair.js"></script>
+  <script src="js/infantry-mortars.js"></script>
+  <script src="js/infantry-spawn.js"></script>
+  <script src="js/infantry-map.js"></script>
+  <script src="js/infantry-optimization.js"></script>
   <script src="js/arena-main.js"></script>
 </body>
 </html>
