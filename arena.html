@@ -1,1 +1,171 @@
-<!-- placeholder -->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <script>
+    (function () { var miss = [];
+      addEventListener("error", function (e) { var t = e.target; if (!t || (t.tagName !== "SCRIPT" && t.tagName !== "LINK")) return; miss.push((t.src || t.href || "").split("/").slice(3).join("/")); if (miss.length === 1) setTimeout(show, 600); }, true);
+      function show() { var d = document.createElement("div"); d.style.cssText = "position:fixed;z-index:99999;left:0;right:0;top:0;background:#b3261e;color:#fff;padding:12px 16px;font:15px/1.4 sans-serif";
+        d.innerHTML = "<b>Le jeu n'a pas pu charger " + miss.length + " fichier(s)</b> : " + miss.slice(0, 4).join(", ") + (miss.length > 4 ? "…" : "") + ".";
+        (document.body || document.documentElement).appendChild(d); } })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Tank Arena — Combat</title>
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/arena.css">
+</head>
+<body>
+  <canvas id="Game"></canvas>
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="hit-ring"></div>
+    <div id="top">
+      <div id="score" class="cut">
+        <div class="team a"><span class="tl disp">Alliés</span><b id="sc-a" class="num">0</b></div>
+        <div id="sc-mid"><span id="sc-mode" class="disp">—</span><span id="sc-obj" class="num">—</span></div>
+        <div class="team b"><b id="sc-b" class="num">0</b><span class="tl disp">Ennemis</span></div>
+      </div>
+      <div id="dmg-out" class="cut"><span class="dmg-out-label">🎯</span><span id="dmg-out-val" class="num">0 dmg · 0 pen · 0 destr</span></div>
+      <canvas id="compass" width="520" height="34"></canvas>
+    </div>
+    <div id="mini" class="cut">
+      <canvas id="minimap" width="240" height="252"></canvas>
+      <div id="mini-cap" class="disp"><span id="mini-theme">—</span><span id="fps" class="num hidden"></span></div>
+    </div>
+    <div id="feed"></div>
+    <div id="center">
+      <div id="aim" class="neutral"><i></i></div>
+      <div id="gun-mark" class="cut" style="display:none"><span></span></div>
+      <div id="range" class="num"></div>
+      <div id="penetration" class="penetration hidden"></div>
+      <div id="target-info"></div>
+    </div>
+    <div id="scope" class="hidden"><svg id="scope-ret"></svg>
+      <div id="sc-info" class="num"><span id="sc-dist">—</span><span id="sc-el">—</span><span id="sc-ammo">—</span><span id="sc-zoom">—</span></div>
+    </div>
+    <div id="markers"></div>
+    <div id="veh" class="cut">
+      <div id="veh-body">
+        <div class="veh-head"><b id="veh-name" class="disp">—</b><span id="veh-cat" class="num">—</span></div>
+        <canvas id="orient" width="120" height="120"></canvas>
+        <canvas id="veh-view" width="200" height="200"></canvas>
+        <div class="veh-stats">
+          <div><span>Vitesse</span><b id="spd" class="num">0</b></div>
+          <div><span>Rapport</span><b id="gear" class="num">N</b></div>
+          <div class="eng"><span>Moteur</span><div class="bar"><div id="eng-fill"></div></div></div>
+        </div>
+        <div class="lights">
+          <div id="light-move" class="light" title="Mouvement"><span class="light-dot on"></span></div>
+          <div id="light-fire" class="light" title="Tir"><span class="light-dot on"></span></div>
+          <div id="light-reload" class="light" title="Rechargement"><span class="light-dot on"></span></div>
+          <div id="light-turret" class="light" title="Tourelle"><span class="light-dot on"></span></div>
+          <div id="light-fireout" class="light" title="Incendie"><span class="light-dot on"></span></div>
+        </div>
+        <div id="repair-status" class="hidden"><span id="repair-time">0</span>s · <span id="repair-modules">—</span></div>
+      </div>
+    </div>
+    <div id="inf" class="cut hidden">
+      <div class="inf-head"><span id="inf-class" class="num">—</span></div>
+      <div class="inf-bars">
+        <div class="inf-row"><span>PV</span><div class="inf-bar"><div class="inf-fill inf-fill-health" id="inf-health" style="width:100%"></div></div><span id="inf-health-val" class="inf-val">100</span></div>
+        <div class="inf-row"><span>End.</span><div class="inf-bar"><div class="inf-fill inf-fill-stamina" id="inf-stamina" style="width:100%"></div></div><span id="inf-stamina-val" class="inf-val">100</span></div>
+        <div class="inf-row"><span>Arme</span><span id="inf-weapon" class="inf-val">—</span></div>
+        <div class="inf-row"><span>Mun.</span><span id="inf-ammo" class="inf-val">— / —</span></div>
+        <div class="inf-row"><span>Gren.</span><span id="inf-grenades" class="inf-val">0</span></div>
+      </div>
+    </div>
+    <div id="mortar-panel" class="cut hidden"><span id="mortar-ammo">0</span> · <span id="mortar-shell">—</span> · <span id="mortar-angle">0°</span><span id="mortar-status"></span></div>
+    <div id="repair-panel" class="cut hidden"><div id="repair-module">—</div><div class="bar"><div id="repair-progress-bar"></div></div><span id="repair-progress-text">0%</span></div>
+    <div id="rep" class="cut hidden">
+      <canvas id="rep-cv" width="170" height="170"></canvas>
+      <div id="rep-title">—</div><div id="rep-sub">—</div>
+      <ul id="rep-list"></ul><ul id="rep-hits"></ul><div id="rep-stats" class="num">—</div>
+    </div>
+    <div id="ammo" class="cut">
+      <div id="slot1" class="slot"><b id="an1">—</b><span id="ap1" class="num"></span></div>
+      <div id="slot2" class="slot"><b id="an2">—</b><span id="ap2" class="num"></span></div>
+      <div id="reload"><div id="reload-fill"></div><span id="reload-txt" class="num">PRÊT</span></div>
+    </div>
+    <div id="respawn" class="hidden"><div class="rt">Véhicule détruit</div><div id="respawn-txt" class="num"></div></div>
+    <div id="toast" class="hidden"></div>
+  </div>
+
+  <!-- Touch controls (requis par setupTouch) -->
+  <div id="touch" class="hidden">
+    <div id="joy"><i></i></div>
+    <div id="t-reload" aria-live="polite"><span id="t-reload-label">CANON</span><div><i id="t-reload-fill"></i></div></div>
+    <button id="t-fire" class="disp">TIR</button>
+    <button id="t-snipe" class="disp">VISÉE</button>
+    <button id="t-repair" class="disp" disabled aria-disabled="true" title="Réparation disponible à l'arrêt">RÉPARER</button>
+    <button id="t-ammo" class="disp">OBUS</button>
+    <button id="t-pause" class="disp">Ⅱ</button>
+  </div>
+
+  <div id="loading" class="screen">
+    <div class="ld-card cut">
+      <div class="ld-tag disp">Déploiement</div>
+      <h1 class="disp" id="ld-title">Chargement de la zone…</h1>
+      <div id="ld-sub" class="ld-sub"></div>
+      <div class="ld-bar"><i id="ld-fill"></i></div>
+      <div id="ld-step" class="num">0 %</div>
+    </div>
+  </div>
+  <div id="pause" class="hidden">
+    <div class="pa-card cut">
+      <div class="ld-tag disp">Prêt au combat</div>
+      <h2>Commandes</h2>
+      <div id="keys-grid"></div>
+      <div class="pa-btns">
+        <button class="btn primary disp" id="b-resume">Prendre le commandement</button>
+        <button class="btn disp" id="b-quit">Quitter</button>
+      </div>
+    </div>
+  </div>
+  <div id="wait" class="hidden"><div class="pa-card cut"><h2 id="wait-title">—</h2><div id="wait-body"></div><button class="btn disp" id="b-wait-quit">Quitter</button></div></div>
+  <div id="end" class="hidden"></div>
+
+  <script src="js/account.js"></script>
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/shared-data.js"></script>
+  <script src="js/historical-equipment.js"></script>
+  <script src="js/tank-catalog.js"></script>
+  <script src="js/roster-wt.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/map-engine.js"></script>
+  <script src="js/map-defs.js"></script>
+  <script src="js/terrain-gen.js"></script>
+  <script src="js/model-loaders.js"></script>
+  <script src="models/models.js"></script>
+  <script src="js/tank-designs.js"></script>
+  <script src="js/tank-models.js"></script>
+  <script src="js/arena-constants.js"></script>
+  <script src="js/arena-look.js"></script>
+  <script src="js/arena-weather.js"></script>
+  <script src="js/arena-post.js"></script>
+  <script src="js/arena-terrain.js"></script>
+  <script src="js/arena-world.js"></script>
+  <script src="js/arena-fx.js"></script>
+  <script src="js/arena-damage.js"></script>
+  <script src="js/arena-hud.js?v=20261128"></script>
+  <script src="js/arena-hud-infantry-fix.js"></script>
+  <script src="js/arena-entities.js"></script>
+  <script src="js/arena-camera.js"></script>
+  <script src="js/arena-combat.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/arena-controls.js"></script>
+  <script src="js/infantry.js"></script>
+  <script src="js/infantry-weapons.js"></script>
+  <script src="js/infantry-damage.js"></script>
+  <script src="js/infantry-anti-tank.js"></script>
+  <script src="js/infantry-vehicle-mg.js"></script>
+  <script src="js/infantry-repair.js"></script>
+  <script src="js/infantry-mortars.js"></script>
+  <script src="js/infantry-spawn.js"></script>
+  <script src="js/infantry-map.js"></script>
+  <script src="js/infantry-optimization.js"></script>
+  <script src="js/arena-main.js"></script>
+</body>
+</html>
