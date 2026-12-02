@@ -73,8 +73,8 @@ const Infantry = (function () {
     worldCamera = camera;
     worldRenderer = renderer;
 
-    /* Créer le soldat (placeholder capsule pour l'instant) */
-    const geo = new THREE.CapsuleGeometry(PLAYER_RADIUS, PLAYER_HEIGHT - 2 * PLAYER_RADIUS, 4, 8);
+    /* Créer le soldat (placeholder : cylindre compatible Three.js r125) */
+    const geo = new THREE.CylinderGeometry(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_HEIGHT, 8);
     const mat = new THREE.MeshStandardMaterial({ color: 0x4a6a5a, roughness: 0.8 });
     soldierMesh = new THREE.Mesh(geo, mat);
     soldierMesh.castShadow = true;
