@@ -9,7 +9,7 @@ const Game = { paused: true, started: false, canvas: null };
 function setPaused(p) {
   if (p === Game.paused) return;
   if (p && typeof Net !== "undefined" && Net.on) return;
-  Game.paused = p; if (typeof HUD !== "undefined") HUD.showPause(p);
+  Game.paused = p; HUD.showPause(p);
   if (p) { Input.fire = false; if (document.pointerLockElement) document.exitPointerLock(); }
 }
 function lockPointer() { if (typeof mobileMode !== "undefined" && mobileMode) return; try { const r = Game.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
@@ -28,7 +28,12 @@ function setupControls(canvas) {
   };
   window.addEventListener("keydown", e => {
     if (typeof audioCtx !== "undefined" && audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-    if (e.code === "Escape" || e.code === "KeyH") { if (typeof gameOver !== "undefined" && !gameOver && Game.started) { if (e.code === "KeyH" || !document.pointerLockElement) setPaused(!Game.paused); } return; }
+    if (e.code === "Escape" || e.code === "KeyH") {
+      if (typeof gameOver !== "undefined" && !gameOver && Game.started) {
+        if (e.code === "KeyH" || !document.pointerLockElement) setPaused(!Game.paused);
+      }
+      return;
+    }
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
     if (Game.paused) return;
     setKey(e.code, true);
@@ -53,8 +58,8 @@ function setupControls(canvas) {
     if (typeof localTank === "undefined" || !localTank) return;
     if (e.code === "KeyQ") localTank.gear = Math.max(-2, localTank.gear - 1);
     else if (e.code === "KeyE") localTank.gear = Math.min(6, localTank.gear + 1);
-    else if (e.code === "Digit1" || e.code === "Numpad1") { if (typeof switchAmmo === "function" && typeof selectedAmmos !== "undefined") switchAmmo(selectedAmmos[0]); }
-    else if (e.code === "Digit2" || e.code === "Numpad2") { if (typeof switchAmmo === "function" && typeof selectedAmmos !== "undefined") switchAmmo(selectedAmmos[1]); }
+    else if ((e.code === "Digit1" || e.code === "Numpad1") && typeof switchAmmo === "function") switchAmmo(selectedAmmos[0]);
+    else if ((e.code === "Digit2" || e.code === "Numpad2") && typeof switchAmmo === "function") switchAmmo(selectedAmmos[1]);
     else if (e.code === "KeyV") Cam.setSniper(!Cam.sniper);
     else if (e.code === "KeyM") { const m = document.getElementById("mini"); if (m) m.classList.toggle("big"); }
   });
@@ -70,12 +75,12 @@ function setupControls(canvas) {
   });
   document.addEventListener("pointerlockchange", () => {
     Cam.locked = document.pointerLockElement === canvas;
-    if (!Cam.locked && Game.started && typeof gameOver !== "undefined" && !gameOver && !(typeof mobileMode !== "undefined" && mobileMode) && !Game.paused) setPaused(true);
+    if (!Cam.locked && Game.started && typeof gameOver !== "undefined" && !gameOver && !mobileMode && !Game.paused) setPaused(true);
   });
   document.addEventListener("mousemove", e => { if (Cam.locked && !Game.paused) Cam.look(e.movementX || 0, e.movementY || 0); });
   canvas.addEventListener("mousedown", e => {
     if (typeof audioCtx !== "undefined" && audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-    if (Game.paused || (typeof mobileMode !== "undefined" && mobileMode)) return;
+    if (Game.paused || mobileMode) return;
     if (!Cam.locked) { lockPointer(); return; }
     if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle && !Infantry.dead) {
       if (e.button === 0) Infantry.fire();
@@ -95,7 +100,7 @@ function setupControls(canvas) {
 
 function setupTouch() {
   const joy = document.getElementById("joy");
-  if (!joy) return;
+  if (!joy) return; // UI tactile absente — ne pas planter
   const knob = joy.firstElementChild, R = 55;
   if (!knob) return;
   const hit = (id, fn) => {
@@ -113,7 +118,7 @@ function setupTouch() {
     else if (!v) Input.repair = false;
     if (b) b.setAttribute("aria-pressed", String(Input.repair));
   });
-  hit("t-ammo", v => { if (v && typeof localTank !== "undefined" && localTank && typeof switchAmmo === "function" && typeof selectedAmmos !== "undefined") switchAmmo(selectedAmmos[selectedAmmos.indexOf(localTank.currentAmmo) === 0 ? 1 : 0]); });
+  hit("t-ammo", v => { if (v && typeof localTank !== "undefined" && localTank && typeof switchAmmo === "function") switchAmmo(selectedAmmos[selectedAmmos.indexOf(localTank.currentAmmo) === 0 ? 1 : 0]); });
   hit("t-pause", v => { if (v && Game.started && typeof gameOver !== "undefined" && !gameOver) setPaused(!Game.paused); });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { Input.fire = Input.brake = Input.repair = false; Input.joy.active = false; Input.joy.x = Input.joy.y = 0; }
@@ -133,10 +138,16 @@ function setupTouch() {
     if (Game.paused) return;
     const t = e.changedTouches[0];
     if (Input.look.id === null) { Input.look.id = t.identifier; Input.look.x = t.clientX; Input.look.y = t.clientY; }
-    if (typeof mobileMode !== "undefined" && !mobileMode) { mobileMode = true; document.body.classList.add("touch"); const touchEl = document.getElementById("touch"); if (touchEl) touchEl.classList.remove("hidden"); }
+    if (!mobileMode) { mobileMode = true; document.body.classList.add("touch"); const touchEl = document.getElementById("touch"); if (touchEl) touchEl.classList.remove("hidden"); }
     e.preventDefault();
   }, { passive: false });
-  cv.addEventListener("touchmove", e => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === Input.look.id) { Cam.look((t.clientX - Input.look.x) * 1.4, (t.clientY - Input.look.y) * 1.4); Input.look.x = t.clientX; Input.look.y = t.clientY; } }, { passive: false });
+  cv.addEventListener("touchmove", e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === Input.look.id) {
+      Cam.look((t.clientX - Input.look.x) * 1.4, (t.clientY - Input.look.y) * 1.4);
+      Input.look.x = t.clientX; Input.look.y = t.clientY;
+    }
+  }, { passive: false });
   const endLook = e => { for (const t of e.changedTouches) if (t.identifier === Input.look.id) Input.look.id = null; };
   cv.addEventListener("touchend", endLook); cv.addEventListener("touchcancel", endLook);
 }
@@ -148,10 +159,9 @@ function applyPlayerInput() {
     Input.firePrev = Input.fire;
     return;
   }
-  if (typeof localTank === "undefined") return;
-  const t = localTank;
+  const t = typeof localTank !== "undefined" ? localTank : null;
   if (!t || t.destroyed || (typeof gameOver !== "undefined" && gameOver) || Game.paused) return;
-  if (Input.joy.active && typeof mobileMode !== "undefined" && mobileMode) {
+  if (Input.joy.active && mobileMode) {
     const j = Input.joy;
     if (Math.abs(j.y) > 0.15) t.drive(-j.y, Math.abs(j.x) > 0.15 ? j.x * (j.y > 0 ? -1 : 1) : 0);
     else if (Math.abs(j.x) > 0.15) t.rotate(j.x);
