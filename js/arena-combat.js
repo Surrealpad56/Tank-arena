@@ -304,7 +304,7 @@ function patrolGoal(bot) {
 }
 
 function createBotAI(bot) {
-  const D = () => DIFF[ARENA_CFG.difficulty] || DIFF.normal;
+  const D = () => DIFF[diffKey()] || DIFF.moyen;
   bot._behav = ARENA_CFG.mode === "test" && bot.teamId === "B" ? (ARENA_CFG.testBehavior || "static") : "combat";
   bot._think = Math.floor(Math.random() * 20); bot._clearT = 0; bot._clearTg = null; bot._clear = false; bot._target = null; bot._strafe = Math.random() < 0.5 ? 1 : -1; bot._strafeT = 0;
   bot._lastPos = { x: bot.x, y: bot.y }; bot._stuck = 0; bot._reverseT = 0; bot._noise = { x: 0, y: 0 };
@@ -322,7 +322,7 @@ function createBotAI(bot) {
     const enemies = bh === "patrol" ? [] : enemiesOf(this);
     const tac = bh === "patrol" ? null : tacticalAssess(this);
     /* Difficultés basiques : comportement simple, pas de tactique avancée */
-    const isBasic = (ARENA_CFG.difficulty === "debutant" || ARENA_CFG.difficulty === "facile");
+    const isBasic = (diffKey() === "debutant" || diffKey() === "facile");
 
     /* Recalcul de la tactique toutes les ~2 secondes (désactivé en débutant/facile) */
     if (!isBasic && --this._tacticT <= 0 && tac) {
@@ -528,7 +528,7 @@ function persistMatchResults(win, reason) {
   if (free) note = "L'entraînement ne rapporte pas d'XP.";
   else {
     const part = 100, killsXp = battleStats.kills * 100, dmgXp = Math.round(battleStats.damageDealt * 0.4), winXp = win ? 200 : 0;
-    const diffMult = mode === "skirmish" || mode === "campaign" ? ({ easy: 0.7, normal: 1, hard: 1.4 }[ARENA_CFG.difficulty] || 1) : 1;
+    const diffMult = mode === "skirmish" || mode === "campaign" ? (DIFF_XP[diffKey()] || 1) : 1;
     xpGain = Math.round((part + killsXp + dmgXp + winXp) * diffMult);
     note = `Participation ${part} · éliminations ${killsXp} · dégâts ${dmgXp}` + (win ? ` · victoire ${winXp}` : "") + (diffMult !== 1 ? ` · difficulté ×${diffMult}` : "");
     if (win && mode === "campaign" && M) { xpGain += M.reward || 0; note += ` · mission +${M.reward || 0}`; }

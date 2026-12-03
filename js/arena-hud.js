@@ -340,7 +340,7 @@ const HUD = (function () {
     if (r.fire) h += li("dmg", "Incendie déclenché");
     const rl = $("rep-list"); if (rl) { rl.innerHTML = h; rl.style.display = "block"; }
     if (el.rep) el.rep.classList.remove("hidden");
-    if ($("rep-cv")) Dmg.drawTank($("rep-cv"), 170, 170, r.tank, r);
+    try { const rcv = $("rep-cv"); if (rcv) Dmg.drawTank(rcv.getContext("2d"), 170, 170, r.tank, r); } catch (e) { console.error("[HUD] schéma d'impact :", e); }
     refreshDamageUI();
   };
 

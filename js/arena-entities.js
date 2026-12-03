@@ -670,13 +670,13 @@ class Tank extends Item {
     const baseSec = this._tankModules.reloadSec || (4 + data.caliber * 0.045);
     const loaderP = this.modules.crew.loader ? 1 : 2.5;
     const crewR = this.crewAlive / Object.keys(this.modules.crew).length, crewP = crewR < 1 ? 1 + (1 - crewR) * 1.5 : 1;
-    const diffMult = this.isEnemy ? (ARENA_CFG.difficulty === "easy" ? 1.35 : ARENA_CFG.difficulty === "hard" ? 0.9 : 1) : 1;
+    const diffMult = this.isEnemy ? (diffTier() === "easy" ? 1.35 : diffTier() === "hard" ? 0.9 : 1) : 1;
     this.reload = Math.round(baseSec * crewP * loaderP * 60 * diffMult * (this.int ? this.int.reloadMult : 1));
     if (this.int) this.int.fill = Math.max(0.25, this.int.fill - 0.025); this.reloadMax = this.reload;
     this.recoilOffset = Math.min(0.9, data.caliber * 0.0075);
     const muz = this.muzzleState();
     // dispersion
-    const disp = (this.isEnemy ? (ARENA_CFG.difficulty === "easy" ? 2.6 : ARENA_CFG.difficulty === "hard" ? 0.8 : 1.4) : 0.7) * 0.0009;
+    const disp = (this.isEnemy ? (diffTier() === "easy" ? 2.6 : diffTier() === "hard" ? 0.8 : 1.4) : 0.7) * 0.0009;
     const ox = (Math.random() - 0.5) * 2 * disp, oy = (Math.random() - 0.5) * 2 * disp;
     const dir = { x: muz.dx - muz.dy * ox, y: muz.dy + muz.dx * ox, z: muz.dz + oy };
     const dl = Math.hypot(dir.x, dir.y, dir.z); dir.x /= dl; dir.y /= dl; dir.z /= dl;
