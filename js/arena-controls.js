@@ -38,21 +38,17 @@ function setupControls(canvas) {
     if (Game.paused) return;
     setKey(e.code, true);
     if (e.repeat) return;
-    if (typeof Infantry !== "undefined" && Infantry.enabled) {
+    const inf = typeof Infantry !== "undefined" && Infantry.enabled;
+    if (inf && e.code === "KeyF") { if (typeof InfantryFoot !== "undefined") InfantryFoot.toggle(); return; }
+    if (inf && !Infantry.inVehicle) {                       // à pied : touches du fantassin uniquement
       if (e.code === "ShiftLeft" || e.code === "ShiftRight") Input.sprint = true;
       else if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = true;
       else if (e.code === "Space") Input.jump = true;
-      else if (e.code === "KeyC") Infantry.toggleCamera();
-      else if (e.code === "KeyR" && !Infantry.inVehicle) Infantry.reload();
+      else if (e.code === "KeyR") Infantry.reload();
       else if (e.code === "Digit1" || e.code === "Numpad1") Infantry.switchWeapon(0);
       else if (e.code === "Digit2" || e.code === "Numpad2") Infantry.switchWeapon(1);
-    }
-    if (e.code === "KeyF" && !e.repeat && typeof Infantry !== "undefined" && Infantry.enabled) {
-      if (Infantry.isInVehicle()) Infantry.exitVehicle();
-      else if (typeof localTank !== "undefined" && localTank && !localTank.destroyed) {
-        const dist = Math.hypot(localTank.x - Infantry.soldier.x, localTank.y - Infantry.soldier.y);
-        if (dist < 6) Infantry.enterVehicle(localTank);
-      }
+      else if (e.code === "KeyV") Cam.setSniper(!(Infantry.foot && Infantry.foot.ads));
+      else if (e.code === "KeyM") { const m = document.getElementById("mini"); if (m) m.classList.toggle("big"); }
       return;
     }
     if (typeof localTank === "undefined" || !localTank) return;
@@ -67,7 +63,6 @@ function setupControls(canvas) {
     setKey(e.code, false);
     if (e.code === "ShiftLeft" || e.code === "ShiftRight") Input.sprint = false;
     if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = false;
-    if (e.code === "Space") Input.jump = false;
   });
   window.addEventListener("blur", () => {
     Input.up = Input.down = Input.left = Input.right = Input.brake = Input.fire = Input.repair = false;
@@ -83,7 +78,7 @@ function setupControls(canvas) {
     if (Game.paused || mobileMode) return;
     if (!Cam.locked) { lockPointer(); return; }
     if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle && !Infantry.dead) {
-      if (e.button === 0) Infantry.fire();
+      if (e.button === 0) Input.fire = true; else if (e.button === 2) Cam.setSniper(!(Infantry.foot && Infantry.foot.ads));
       return;
     }
     if (e.button === 0) Input.fire = true; else if (e.button === 2) Cam.setSniper(!Cam.sniper);
@@ -134,7 +129,7 @@ function setupTouch() {
   hit("t-gear-dn", v => { if (v && typeof localTank !== "undefined" && localTank) localTank.gear = Math.max(-2, (localTank.gear || 0) - 1); });
   hit("t-enter", v => {
     if (!v || typeof Infantry === "undefined" || !Infantry.enabled) return;
-    if (Infantry.isInVehicle && Infantry.isInVehicle()) Infantry.exitVehicle();
+    if (Infantry.isInVehicle && Infantry.isInVehicle()) { if (typeof HUD !== "undefined") HUD.toast("Mode à pied indisponible pour l'instant"); }
     else if (typeof localTank !== "undefined" && localTank && !localTank.destroyed) {
       const s = Infantry.soldier || {};
       const dist = Math.hypot((localTank.x || 0) - (s.x || 0), (localTank.y || 0) - (s.y || 0));
@@ -175,9 +170,8 @@ function setupTouch() {
 
 function applyPlayerInput() {
   if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle) {
-    Infantry.update(typeof STEP !== "undefined" ? STEP : 1/60, Input);
-    if (Input.fire && !Input.firePrev) Infantry.fire();
-    Input.firePrev = Input.fire;
+    const pt = typeof localTank !== "undefined" ? localTank : null;
+    if (pt && !pt.destroyed) pt.brake();                    // char vide : il s'immobilise
     return;
   }
   const t = typeof localTank !== "undefined" ? localTank : null;
