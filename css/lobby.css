@@ -435,3 +435,26 @@ code { background: rgba(255,255,255,.08); padding: 1px 5px; }
 
 .sl-x { background: none; border: 0; color: var(--faint, #7c8a94); cursor: pointer; font-size: 14px; padding: 0 4px; } .sl-x:hover { color: var(--bad, #ff6b5e); }
 .btn.sm { padding: 4px 10px; font-size: 12px; }
+
+/* ───── Mobile paysage (écran bas) : barre de nav compacte, carte char réduite, pas de débordement ───── */
+html, body { height: 100%; } @supports (height: 100dvh) { html, body, #app { height: 100dvh; } }
+@media (max-height: 520px) and (orientation: landscape) {
+  #app { flex-direction: column-reverse; min-height: 0; }
+  #rail { width: 100%; flex: none; flex-direction: row; border-right: 0; border-top: 1px solid var(--line); position: relative; z-index: 5; background: var(--panel-solid, #0b1114); }
+  #brand, #rail-foot, #profile { display: none; } #nav { flex-direction: row; padding: 0; }
+  .nv { flex: 1; min-width: 0; flex-direction: row; justify-content: center; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 0; }
+  .nv .l { font-size: 10px; letter-spacing: 0; white-space: nowrap; } .nv .n { display: none; } .nv .dot { right: 4px; top: 4px; }
+  #main { flex: 1; min-height: 0; position: relative; z-index: 1; }
+  #top { padding: 4px 12px; } #crumb h1 { font-size: 18px; } #crumb-idx { font-size: 11px; }
+  .sec { padding: 8px 12px 12px; }
+  .hq, .wt-lobby { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; height: auto; min-height: 0; }
+  .wt-viewport { min-height: 0; height: calc(100dvh - 100px); max-height: 300px; }
+  .wt-topbar { top: 6px; left: 8px; right: 8px; } .wt-bottombar { bottom: 6px; left: 8px; right: 8px; gap: 6px; }
+  .wt-pill { padding: 5px 8px; } .wt-pill strong { font-size: 13px; } .wt-pill span { font-size: 9px; }
+  .wt-stat-grid, .wt-meta-tags { display: none; } .wt-actions { gap: 6px; } .wt-actions .btn.big { padding: 6px 14px; font-size: 14px; }
+  .wt-sidebar { gap: 8px; min-width: 0; }
+  .viewer { min-height: 0; height: min(200px, 46vh); }
+  .viewer .ov h2 { font-size: 22px; } .viewer .ov .sub { font-size: 11px; } .viewer .ov { left: 10px; right: 10px; bottom: 8px; }
+  .hq-side { gap: 8px; } .btn, button.btn { padding-top: 6px; padding-bottom: 6px; }
+  .hangar, .play-grid, .rs-layout { grid-template-columns: 1fr; height: auto; min-height: 0; }
+}
