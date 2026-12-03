@@ -47,7 +47,7 @@ function setupControls(canvas) {
       else if (e.code === "Digit1" || e.code === "Numpad1") Infantry.switchWeapon(0);
       else if (e.code === "Digit2" || e.code === "Numpad2") Infantry.switchWeapon(1);
     }
-    if (e.code === "KeyE" && !e.repeat && typeof Infantry !== "undefined" && Infantry.enabled) {
+    if (e.code === "KeyF" && !e.repeat && typeof Infantry !== "undefined" && Infantry.enabled) {
       if (Infantry.isInVehicle()) Infantry.exitVehicle();
       else if (typeof localTank !== "undefined" && localTank && !localTank.destroyed) {
         const dist = Math.hypot(localTank.x - Infantry.soldier.x, localTank.y - Infantry.soldier.y);
