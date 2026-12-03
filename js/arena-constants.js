@@ -172,6 +172,12 @@ function hasLineOfSight(x1, y1, x2, y2) {
 /* ========== MULTIJOUEUR — ÉTAT GLOBAL ========== */
 let teamId = null;
 let localTank = null;
+/* Niveaux de difficulté : le lobby et les salons utilisent easy/normal/hard, les IA des niveaux plus fins.
+   Toute valeur connue est ramenée à un niveau d'IA (diffKey) et à un palier simple (diffTier). */
+const DIFF_ALIAS = { easy: "facile", normal: "moyen", hard: "difficile", debutant: "debutant", facile: "facile", moyen: "moyen", difficile: "difficile", expert: "expert", maitre: "maitre" };
+function diffKey(d) { return DIFF_ALIAS[d === undefined ? ARENA_CFG.difficulty : d] || "moyen"; }
+const DIFF_XP = { debutant: 0.5, facile: 0.7, moyen: 1, difficile: 1.4, expert: 1.8, maitre: 2.2 };   // multiplicateur d'XP par niveau
+function diffTier(d) { const k = diffKey(d); return k === "debutant" || k === "facile" ? "easy" : k === "moyen" ? "normal" : "hard"; }
 
 let teamScore = { A: 0, B: 0 };
 let gameOver = false;
