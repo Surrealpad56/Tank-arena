@@ -38,7 +38,7 @@ kbd { font: 600 11px var(--font-display); letter-spacing: .05em; padding: 1px 6p
 @keyframes fin { from { transform: translateX(-12px); opacity: 0; } }
 
 /* Viseur */
-#reticle { inset: 0; transform: scale(1); transform-origin: center; transition: transform .12s ease-out; }
+#center, #reticle { inset: 0; transform: scale(1); transform-origin: center; transition: transform .12s ease-out; }
 #aim { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 1px solid rgba(255,255,255,.44); box-shadow: inset 0 0 0 1px rgba(0,0,0,.24), 0 0 8px rgba(0,0,0,.18); background: rgba(8,12,16,.02); transition: border-color .15s ease, box-shadow .15s ease, transform .12s ease, width .12s ease, height .12s ease; }
 #aim::before { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); }
 #aim::after { content: ""; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.65); }
@@ -121,7 +121,7 @@ body.hud-compact #dmg .dh { border-bottom: 0; }
 @keyframes hitfade { 0% { opacity: 1 } 100% { opacity: 0 } }
 
 /* Écrans */
-.screen { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, #17222a 0, #080b0d 70%); pointer-events: auto; }
+.screen, #loading, #pause, #wait, #end { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, #17222a 0, #080b0d 70%); pointer-events: auto; }
 #pause, #end, #wait { background: rgba(5, 8, 10, .82); backdrop-filter: blur(5px); }
 .ld-card, .pa-card { width: min(560px, 92vw); padding: 28px 32px 26px; background: var(--panel-solid); border: 1px solid var(--line-strong); position: relative; }
 .ld-card::before, .pa-card::before { content: ""; position: absolute; left: 0; top: 0; width: 5px; height: 100%; background: var(--amber); }
@@ -357,3 +357,9 @@ body.sniper #dmg, body.sniper #veh { opacity: .38; transition: opacity .2s; }
 body.sniper #target-info { top: calc(50% - var(--lens, 37vmin) * .55); }
 body.sniper #penetration { top: calc(50% - var(--lens, 37vmin) * .55 - 22px); }
 @media (max-width: 700px) { #scope-info { gap: 8px; padding: 4px 8px; } #scope-info b { font-size: 13px; } #scope-info div { min-width: 44px; } }
+
+/* Écran de pause : liste des commandes sur deux colonnes (libellé à gauche, touches à droite) */
+#keys-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; margin: 12px 0 16px; }
+#keys-grid > div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+#keys-grid > div > span:last-child { color: var(--amber); white-space: nowrap; }
+@media (max-width: 700px) { #keys-grid { grid-template-columns: 1fr; } }
