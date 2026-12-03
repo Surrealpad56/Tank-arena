@@ -11,9 +11,9 @@ const Salons = (function () {
   const E = escHTML, S = { root: null, ws: null, ok: false, rooms: [], online: [], room: null, you: null, chat: [], pollT: null, retryT: null, err: null, launching: false, tankSent: null };
   const TM = { free: "Libre : chacun choisit", auto: "Automatique : équilibrée", host: "Placées par l'hôte" };
   const TM_HINT = { free: "Chaque joueur choisit son équipe (limite : moitié des places par équipe).", auto: "Le serveur équilibre les équipes à l'arrivée ; seul l'hôte peut déplacer un joueur.", host: "Seul l'hôte place les joueurs dans les équipes." };
-  const DIFF = { easy: "Facile", normal: "Normal", hard: "Difficile" };
+  const DIFF = { debutant: "Débutant", facile: "Facile", moyen: "Moyen", difficile: "Difficile", expert: "Expert", maitre: "Maître", easy: "Facile", normal: "Moyen", hard: "Difficile" };
   const themeName = t => t === "random" ? "Aléatoire" : ((typeof MAP_THEME_META !== "undefined" && MAP_THEME_META[t] && MAP_THEME_META[t].name) || (typeof MAP_THEME_LABELS !== "undefined" && MAP_THEME_LABELS[t]) || t);
-  const form = { rname: "", pass: "", team: "A", cfg: { weather: "auto", tod: "auto", theme: "random", botsA: 0, botsB: 2, difficulty: "normal", scoreToWin: 10, respawnBots: true, maxPlayers: 8, teamMode: "free", caps: true, allowLate: true } };
+  const form = { rname: "", pass: "", team: "A", cfg: { weather: "auto", tod: "auto", theme: "random", botsA: 0, botsB: 2, difficulty: "moyen", scoreToWin: 10, respawnBots: true, maxPlayers: 8, teamMode: "free", caps: true, allowLate: true } };
 
   const cid = () => { let c = localStorage.getItem("MpCid"); if (!c) { c = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^a-z0-9-]/gi, ""); localStorage.setItem("MpCid", c); } return c; };
   const base = () => (location.protocol === "https:" ? "https://" : "http://") + Multi.server();
@@ -67,7 +67,7 @@ const Salons = (function () {
       case "weather": return `<select class="inp" data-sel="weather">${WEATHER_OPTS.map(([x, l]) => `<option value="${x}" ${v === x ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       case "tod": return `<select class="inp" data-sel="tod">${TOD_OPTS.map(([x, l]) => `<option value="${x}" ${v === x ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       case "botsA": return stp(0, 8); case "botsB": return stp(0, 8); case "maxPlayers": return stp(2, 12);
-      case "difficulty": return seg([["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]]);
+      case "difficulty": return seg([["debutant", "Débutant"], ["facile", "Facile"], ["moyen", "Moyen"], ["difficile", "Difficile"], ["expert", "Expert"], ["maitre", "Maître"]]);
       case "scoreToWin": return seg([[5, "5"], [10, "10"], [15, "15"], [20, "20"], [30, "30"]]);
       case "teamMode": return seg([["free", "Libre"], ["auto", "Auto"], ["host", "Hôte"]]);
       case "respawnBots": case "caps": case "allowLate": return tog();

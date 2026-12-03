@@ -114,12 +114,12 @@ const Infantry = (function () {
     return true;
   };
 
-  I.enterVehicle = function (tank) {
+  I.enterVehicle = function (tank, silent) {
     if (!tank || I.inVehicle || I.dead || tank.destroyed) return false;
     if (soldierMesh) soldierMesh.visible = false;
     if (cameraPivot) cameraPivot.visible = false;
     I.inVehicle = true; I.vehicle = tank;
-    if (typeof HUD !== "undefined") HUD.toast("Entré dans le char");
+    if (!silent && typeof HUD !== "undefined") HUD.toast("Entré dans le char");
     return true;
   };
 
