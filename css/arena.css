@@ -363,3 +363,6 @@ body.sniper #penetration { top: calc(50% - var(--lens, 37vmin) * .55 - 22px); }
 #keys-grid > div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 #keys-grid > div > span:last-child { color: var(--amber); white-space: nowrap; }
 @media (max-width: 700px) { #keys-grid { grid-template-columns: 1fr; } }
+
+/* Mode à pied : on masque les indicateurs propres au char (munitions d'obus, rechargement, indicateur de pénétration) */
+body.onfoot #ammo, body.onfoot #reload, body.onfoot #penetration, body.onfoot #gun-mark { display: none !important; }
