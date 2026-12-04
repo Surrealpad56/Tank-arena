@@ -207,7 +207,7 @@ const TANK_MODULES =
     "crew": 4,
     "turretRotSpeed": 1200,
     "weightTons": 26.9,
-    "reloadSec": 0.5,
+    "reloadSec": 4,
     "armor": {
       "hullFront": {
         "thickness": 78000,

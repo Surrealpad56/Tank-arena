@@ -25,7 +25,7 @@ const InfantryFoot = (function () {
   let bobT = 0, hitMarkT = 0, spreadNow = 0, reloadT = 0, reloadMax = RELOAD_TIME, reloadWeapon = null, idleT = 0;
   let deadT = 0, dmgFlash = 0, dmgDir = null, dmgDirT = 0, recoil = 0, fovKick = 0, landT = 0, flinchT = 0, throwT = 0, grenCd = 0;
   let curCrouch = 0, curAim = 0, curSprint = 0, curMove = 0, bodyYaw = 0, mvF = 0, mvS = 0, backward = false;
-  let casings = [], grenades = [], flashSprite = null, tmpV = null;
+  let bullets = [], rockets = [], smokes = [], casings = [], grenades = [], flashSprite = null, tmpV = null;
   const hud = {};
 
   /* ───── Terrain & collisions (scène → sim) ───── */
@@ -273,10 +273,10 @@ const InfantryFoot = (function () {
     }
   }
   function muzzleEffects(m, dir, caliber) {
-    if (flash) { flash.position.copy(m); flash.intensity = 3; }
+    if (flash) { flash.position.copy(m); flash.intensity = 1.4; }
     if (rig) rig.muzzle.material.opacity = 1;
-    if (flashSprite) { flashSprite.position.copy(m); flashSprite.material.opacity = 1; flashSprite.scale.setScalar(0.5 + Math.random() * 0.5); flashSprite.material.rotation = Math.random() * 6; }
-    try { FX.muzzleFlash(m.x, m.y, m.z, dir.x, dir.y, dir.z, caliber); } catch (e) { }
+    if (flashSprite) { flashSprite.position.copy(m); flashSprite.material.opacity = 0.9; flashSprite.scale.setScalar(0.22 + Math.random() * 0.22); flashSprite.material.rotation = Math.random() * 6; }
+    for (let i = 0; i < 2; i++) addPuff(m.x + dir.x * 0.1, m.y + dir.y * 0.1, m.z + dir.z * 0.1, dir.x * 1.6 + (Math.random() - .5) * 0.6, dir.y * 1.6 + 0.3, dir.z * 1.6 + (Math.random() - .5) * 0.6, 0.18, 0.9, 0.35);
     try { playFireSound(F.x * M2PX, F.z * M2PX, caliber * 3); } catch (e) { }
   }
   function impactEffects(tp, hit) {
@@ -291,9 +291,10 @@ const InfantryFoot = (function () {
     const d = w.data, cal = parseFloat(d.caliber) || 80;
     const ammoData = { muzzleVelocity: 110, mass: 2.5, caliber: cal, drag: 0.55, penetration: d.penetration || 120, damage: d.damage || 150, explosion: 1.4, fuze: true, heat: true, name: d.name };
     try {
-      new Shell({ x: m.x * M2PX, y: m.z * M2PX, z: m.y * M2PX, dx: dir.x, dy: dir.z, dz: dir.y }, "HEAT", me, { ammo: { HEAT: ammoData } }, { x: 0, y: 0 });
+      const sh = new Shell({ x: m.x * M2PX, y: m.z * M2PX, z: m.y * M2PX, dx: dir.x, dy: dir.z, dz: dir.y }, "HEAT", me, { ammo: { HEAT: ammoData } }, { x: 0, y: 0 });
+      addRocket(sh, cal);
       const cy = Math.cos(Cam.yaw), sy = Math.sin(Cam.yaw);                               // souffle arrière
-      FX.dust(F.x - cy * 2, F.z - sy * 2, 3, F.y); FX.muzzleFlash(F.x - cy * 1.2, F.y + 1.3, F.z - sy * 1.2, -cy, 0, -sy, 40);
+      FX.dust(F.x - cy * 2, F.z - sy * 2, 3, F.y); for (let i = 0; i < 8; i++) addPuff(F.x - cy * 1.0, F.y + 1.2, F.z - sy * 1.0, -cy * (2 + Math.random() * 3) + (Math.random() - .5) * 2, (Math.random() - .3) * 1.2, -sy * (2 + Math.random() * 3) + (Math.random() - .5) * 2, 0.5, 2.2, 1.3);
       Cam.shake && Cam.shake(0.25); fovKick = 6; recoil = 2.5; playExplosionSound(F.x * M2PX, F.z * M2PX);
     } catch (e) { console.error("[InfantryFoot] tir antichar :", e); }
   }
@@ -319,15 +320,89 @@ const InfantryFoot = (function () {
       if (s) { hitT = t; hit = s; break; }
     }
     const tp = new THREE.Vector3(O.x + dir.x * hitT, O.y + dir.y * hitT, O.z + dir.z * hitT);
-    addTracer(m, tp);
+    addBullet(m, tp, hit, tp);
     muzzleEffects(m, dir, 8); ejectCasing();
-    if (hit) { impactEffects(tp, hit); if (hit.kind === "tank" && hit.target && hit.target !== tank()) hitMarkT = 0.2; }
     if (w.ammo === 0 && w.reserve > 0) HUD.toast("Chargeur vide — R");
   }
-  function addTracer(a, b) {
-    const g = new THREE.BufferGeometry().setFromPoints([a.clone(), b.clone()]);
-    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending }));
-    line.frustumCulled = false; World.S.scene.add(line); tracers.push({ line, life: 0.09 });
+  /* balles : traceur lumineux qui voyage réellement du canon vers le point d'impact (700 m/s) ;
+     l'impact (étincelles, marqueur de touche) se produit à l'arrivée. */
+  const BULLET_SPEED = 700;
+  const bulletGeo = () => (bulletGeo._g || (bulletGeo._g = new THREE.CylinderGeometry(0.045, 0.045, 1, 5).rotateX(Math.PI / 2)));
+  function addBullet(a, b, hit, tp) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const mesh = new THREE.Mesh(bulletGeo(), mat); mesh.frustumCulled = false; World.S.scene.add(mesh);
+    const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    head.scale.setScalar(0.35); World.S.scene.add(head);
+    const dir = new THREE.Vector3().subVectors(b, a), dist = dir.length(); dir.normalize();
+    bullets.push({ a: a.clone(), dir, dist, t: 0, mesh, head, hit, tp });
+  }
+  function updateBullets(dt) {
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const q = bullets[i]; q.t += dt; const trav = Math.min(q.dist, q.t * BULLET_SPEED), len = Math.min(trav, 7 + trav * 0.02);
+      const hx = q.a.x + q.dir.x * trav, hy = q.a.y + q.dir.y * trav, hz = q.a.z + q.dir.z * trav;
+      q.mesh.position.set(hx - q.dir.x * len * 0.5, hy - q.dir.y * len * 0.5, hz - q.dir.z * len * 0.5);
+      q.mesh.scale.set(1, 1, Math.max(0.01, len)); q.mesh.lookAt(hx, hy, hz); q.head.position.set(hx, hy, hz);
+      const dcam = lastCam ? lastCam.position.distanceTo(q.head.position) : 20;
+      q.head.scale.setScalar(0.5 + dcam * 0.02);                   // reste visible de loin
+      if (trav >= q.dist) {
+        if (q.hit) { impactEffects(q.tp, q.hit); if (q.hit.kind === "tank" && q.hit.target && q.hit.target !== tank()) hitMarkT = 0.2; }
+        World.S.scene.remove(q.mesh); World.S.scene.remove(q.head); q.mesh.material.dispose(); q.head.material.dispose(); bullets.splice(i, 1);
+      }
+    }
+  }
+
+  /* roquettes : corps du missile + flamme + traînée de fumée qui s'estompe */
+  let smokeTex = null;
+  function puffTexture() {
+    if (smokeTex) return smokeTex;
+    const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(235,235,235,.9)"); gr.addColorStop(1, "rgba(200,200,200,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return (smokeTex = new THREE.CanvasTexture(c));
+  }
+  function addRocket(shell, cal) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x59613f, roughness: .6 }));
+    const head = new THREE.Mesh(new THREE.ConeGeometry(Math.max(0.06, cal / 700), 0.3, 10).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b3f2c, roughness: .5 }));
+    head.position.z = 0.5; g.add(body, head);
+    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    fl.scale.setScalar(1.1); fl.position.z = -0.45; g.add(fl);
+    const light = new THREE.PointLight(0xff9a40, 2.2, 14); light.position.z = -0.5; g.add(light);
+    g.traverse(o => { o.frustumCulled = false; }); World.S.scene.add(g);
+    if (shell.mesh) shell.mesh.visible = false;                      // la traînée « fil » par défaut est remplacée par le vrai modèle
+    rockets.push({ shell, g, trailT: 0, last: null });
+  }
+  function updateRockets(dt) {
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i], s = r.shell;
+      if (s.explode || items.indexOf(s) === -1) {
+        if (r.last) { try { FX.explosion(r.last.x, r.last.y, r.last.z, 0.8); } catch (e) { } }
+        World.S.scene.remove(r.g); r.g.traverse(o => { if (o.material) o.material.dispose && o.material.dispose(); }); rockets.splice(i, 1); continue;
+      }
+      const px = s.x * PX, py = s.z * PX, pz = s.y * PX;
+      r.g.position.set(px, py, pz);
+      const dv = new THREE.Vector3(s.vx, s.vz, s.vy); if (dv.lengthSq() > 0) r.g.lookAt(px + dv.x, py + dv.y, pz + dv.z);
+      r.last = { x: px, y: py, z: pz };
+      r.trailT -= dt;
+      if (r.trailT <= 0) {
+        r.trailT = 0.016;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), transparent: true, opacity: .7, depthWrite: false, fog: true }));
+        sp.position.set(px, py, pz); sp.scale.setScalar(0.5); World.S.scene.add(sp);
+        smokes.push({ sp, life: 2.2, max: 2.2, vy: 0.5 + Math.random() * 0.4, vx: (Math.random() - .5) * 0.5, vz: (Math.random() - .5) * 0.5 });
+      }
+    }
+  }
+  function addPuff(x, y, z, vx, vy, vz, size0, size1, life) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), transparent: true, opacity: .55, depthWrite: false, fog: true }));
+    sp.position.set(x, y, z); sp.scale.setScalar(size0); World.S.scene.add(sp);
+    smokes.push({ sp, life, max: life, vy, vx, vz, s0: size0, s1: size1, op: .55 });
+  }
+  function updateSmokes(dt) {
+    for (let i = smokes.length - 1; i >= 0; i--) {
+      const q = smokes[i]; q.life -= dt;
+      if (q.life <= 0) { World.S.scene.remove(q.sp); q.sp.material.dispose(); smokes.splice(i, 1); continue; }
+      const k = 1 - q.life / q.max; q.sp.position.x += q.vx * dt; q.sp.position.y += q.vy * dt; q.sp.position.z += q.vz * dt;
+      const s0 = q.s0 || 0.5, s1 = q.s1 || 3.1; q.sp.scale.setScalar(s0 + k * (s1 - s0)); q.sp.material.opacity = (q.op || 0.7) * (1 - k);
+    }
   }
 
   /* grenades */
@@ -549,7 +624,7 @@ const InfantryFoot = (function () {
     ensureRig(); buildHUD();
     if (Game.paused) return;
     hitMarkT = Math.max(0, hitMarkT - dt);
-    updateCasings(dt); updateGrenades(dt); fovKick = Math.max(0, fovKick - dt * 22);
+    updateCasings(dt); updateGrenades(dt); updateBullets(dt); updateRockets(dt); updateSmokes(dt); fovKick = Math.max(0, fovKick - dt * 22);
     if (I.dead) {
       deadT += dt; animate(dt); rig.root.position.set(F.x, F.y, F.z); updateHUD(dt);
       if (deadT >= RESPAWN_TIME) respawn(); return;
@@ -597,7 +672,6 @@ const InfantryFoot = (function () {
     const full = I.currentWeapon && I.currentWeapon.data && ["smg", "lmg"].includes(I.currentWeapon.data.category);
     if (Input.fire && cooldown <= 0 && !sprint && (full || !firePrev)) fireShot();
     firePrev = Input.fire;
-    for (let i = tracers.length - 1; i >= 0; i--) { const t = tracers[i]; t.life -= dt; if (t.life <= 0) { World.S.scene.remove(t.line); t.line.geometry.dispose(); t.line.material.dispose(); tracers.splice(i, 1); } else t.line.material.opacity = t.life / 0.09; }
     if (flash && flash.intensity > 0) flash.intensity = Math.max(0, flash.intensity - dt * 40);
     threatScan();
     animate(dt);

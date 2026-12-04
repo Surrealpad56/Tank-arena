@@ -667,7 +667,7 @@ class Tank extends Item {
   fire() {
     if (this.destroyed || !this.modules.canon || this.reload > 0 || this.crewAlive <= 0 || !this.modules.crew.gunner) return false;
     const data = getAmmoData(this.currentAmmo, this._tankModules);
-    const baseSec = this._tankModules.reloadSec || (4 + data.caliber * 0.045);
+    const baseSec = Math.max(1.5, this._tankModules.reloadSec || (4 + data.caliber * 0.045));   // jamais de rechargement quasi nul
     const loaderP = this.modules.crew.loader ? 1 : 2.5;
     const crewR = this.crewAlive / Object.keys(this.modules.crew).length, crewP = crewR < 1 ? 1 + (1 - crewR) * 1.5 : 1;
     const diffMult = this.isEnemy ? (diffTier() === "easy" ? 1.35 : diffTier() === "hard" ? 0.9 : 1) : 1;

@@ -358,7 +358,7 @@ const Dmg = (function () {
     tank.modules.canon = M.breech.hp > 0;
 
     // — Rechargement : chargeur détruit = plus de rechargement du tout
-    if (M.loader && M.loader.hp <= 0) I.reloadMult = 0;
+    if (M.loader && M.loader.hp <= 0) I.reloadMult = 4;   // chargeur détruit : rechargement très lent (avant : 0 = instantané)
     else if (M.loader && M.loader.hp < 1) I.reloadMult = 1 + (1 - M.loader.hp) * 0.6;
     else I.reloadMult = 1 + (1 - M.breech.hp) * 0.8;
 
