@@ -40,7 +40,12 @@ NON TRAITÉ
 
 v3 : css/lobby.css corrige le lobby sur telephone en paysage (carte du char et barre de navigation qui se chevauchaient). Remplacer aussi css/lobby.css.
 
-v4 : mode a pied complet (nouveau js/infantry-foot.js + arena.html, arena-main.js, arena-controls.js, arena.css),
+v4 : mode a pied complet (corps anime, HUD FPS, vue 1re/3e personne C, rechargement, degats, mort/reapparition)
 viseur centre, ecran de pause, lobby paysage. Touches : F sortir/monter pres du char, ZQSD/WASD, Maj sprint,
 Ctrl accroupi, Espace saut, clic gauche tir, clic droit/V viser, R recharger, 1/2 changer d'arme.
 Remplace TOUS les fichiers du dossier (js/, css/, lobby.html, arena.html) sur GitHub.
+
+v5 : classe du lobby appliquee en jeu (arme, grenades), tourelle figee a pied, minimap sur le soldat,
+HUD infanterie complet, effets de tir (flash, fumee, douilles, impacts, son), animations (torse/jambes,
+deplacement lateral, reception, rechargement, choc), grenades (G), lance-roquettes (classe antichar).
+Remplacer tout le contenu sur GitHub.
