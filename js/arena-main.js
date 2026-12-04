@@ -64,7 +64,9 @@ async function boot() {
     HUD.setLoading(1, "Prêt");
     HUD.hideLoading();
     if (typeof Infantry !== "undefined" && Infantry.enabled) {
-      Infantry.setClass("rifleman");
+      let _cls = "rifleman";
+      try { const c = localStorage.getItem("SelectedInfantryClass"); if (c && typeof InfantryClasses !== "undefined" && InfantryClasses.get(c)) _cls = c; } catch (e) { }
+      Infantry.setClass(_cls, localTank && localTank.profile ? localTank.profile.nation : undefined);
       /* Le joueur commence dans son char : le fantassin est « à bord » (panneau fantassin masqué, soldat invisible). */
       if (Infantry.enterVehicle) Infantry.enterVehicle(localTank, true);
     }
@@ -136,11 +138,12 @@ function frame(now) {
   Cam.update(dt, S.camera);
   Cam.computeAim();
   if (!localTank.destroyed) {
-    localTank.aimTarget = Cam.aim;
+    /* à pied : la tourelle du char reste figée sur sa dernière visée */
+    if (!(typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle)) localTank.aimTarget = Cam.aim;
     // Trajectoire réelle pour l'indicateur PEN/BLOQ (calcul coûteux, 8 Hz suffisent).
     if (!frame._pred || now - frame._pred > 125) { frame._pred = now; Cam.predictImpact(); }
   } else if (Cam.impact) { Cam.impact.valid = false; }
-  World.update(_time, localTank.view.root.position);
+  World.update(_time, (typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot() && InfantryFoot.worldPos) ? InfantryFoot.worldPos() : localTank.view.root.position);
   FX.update(live ? dt : 0); Dmg.update(live ? dt : 0);
   updateEngineSound(Math.abs(localTank.speed) / (PIXELS_PER_METER * TICK_RATE));
   HUD.update(dt, S.camera, Rules);

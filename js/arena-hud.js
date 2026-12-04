@@ -399,11 +399,16 @@ const HUD = (function () {
         else if (lv === 1) dot(it, "#ff9a60", 1.9);  // contact
       }
     }
-    // joueur + cône de vue
-    const t = localTank, px = t.x * sx, py = t.y * sy;
+    // joueur + cône de vue (à pied : le repère suit le soldat, le char reste signalé)
+    const onFoot = typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot();
+    const t = localTank;
+    if (onFoot) {
+      x.fillStyle = "#ffb000"; x.strokeStyle = "#000"; x.lineWidth = 1; x.fillRect(t.x * sx - 3, t.y * sy - 3, 6, 6); x.strokeRect(t.x * sx - 3, t.y * sy - 3, 6, 6);
+    }
+    const px = (onFoot ? InfantryFoot.x * M2PX : t.x) * sx, py = (onFoot ? InfantryFoot.z * M2PX : t.y) * sy;
     x.save(); x.translate(px, py);
     x.fillStyle = "rgba(255,176,0,.22)"; x.beginPath(); x.moveTo(0, 0); const fov = Cam._fov * Math.PI / 180 * (window.innerWidth / window.innerHeight) * 0.5; x.arc(0, 0, 46, Cam.yaw - fov, Cam.yaw + fov); x.closePath(); x.fill();
-    x.rotate(t.alphaTank - Math.PI / 2); x.fillStyle = "#ffb000"; x.strokeStyle = "#000"; x.beginPath(); x.moveTo(6, 0); x.lineTo(-4, 4); x.lineTo(-2, 0); x.lineTo(-4, -4); x.closePath(); x.fill(); x.stroke(); x.restore();
+    x.rotate(onFoot ? Cam.yaw : t.alphaTank - Math.PI / 2); x.fillStyle = "#ffb000"; x.strokeStyle = "#000"; x.beginPath(); x.moveTo(6, 0); x.lineTo(-4, 4); x.lineTo(-2, 0); x.lineTo(-4, -4); x.closePath(); x.fill(); x.stroke(); x.restore();
     x.strokeStyle = "rgba(255,255,255,.2)"; x.strokeRect(.5, .5, W - 1, Hh - 1);
   }
 

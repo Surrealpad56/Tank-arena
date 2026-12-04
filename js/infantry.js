@@ -84,12 +84,14 @@ const Infantry = (function () {
     console.log("[Infantry] initialisé (animations:", !!parts, ")");
   };
 
-  I.setClass = function (classKey) {
+  I.setClass = function (classKey, nationArg) {
     if (typeof InfantryClasses !== "undefined" && InfantryClasses.get) {
       const cls = InfantryClasses.get(classKey);
       if (!cls) return false;
       I.classKey = classKey;
-      const nation = "ger";
+      const NMAP = { DE: "ger", SU: "rus", GB: "uk", US: "usa", FR: "uk", IT: "ger", JP: "usa", SE: "ger", CN: "rus", IL: "usa" };
+      if (nationArg) I.nation = NMAP[nationArg] || nationArg;
+      const nation = I.nation || "ger";
       const primary = InfantryClasses.getPrimaryForNation(classKey, nation);
       const secondary = InfantryClasses.getSecondaryForNation(nation);
       I.weapons = [];
