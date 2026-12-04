@@ -49,3 +49,7 @@ v5 : classe du lobby appliquee en jeu (arme, grenades), tourelle figee a pied, m
 HUD infanterie complet, effets de tir (flash, fumee, douilles, impacts, son), animations (torse/jambes,
 deplacement lateral, reception, rechargement, choc), grenades (G), lance-roquettes (classe antichar).
 Remplacer tout le contenu sur GitHub.
+
+v6 : balles visibles (traceurs qui voyagent), roquette avec corps/flamme/trainee de fumee, flash de bouche reduit ;
+bug rechargement : chargeur detruit => reloadMult=0 (rechargement instantane) corrige dans arena-damage.js ;
+Matilda Mk.II : reloadSec 0.5 -> 4 (shared-data.js) ; plancher de 1,5 s dans arena-entities.js.
