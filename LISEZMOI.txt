@@ -1,4 +1,16 @@
-Frontmark - nouveau menu (intro 3D + ecran titre)
-Copiez dans votre depot (a la racine) : menu.html, le dossier menu/ et server.js (remplace l'ancien : il autorise les dossiers menu et campaign).
-Ouvrir : /menu.html   (?skip pour passer l'intro, ?low pour une version legere)
-Le lobby et l'arene ne sont pas modifies.
+Menu Frontmark — layout finalisé
+
+Fichiers :
+  menu.html
+  Menu/menu.css
+  Menu/menu.js
+  Menu/intro.js
+
+Contenu :
+  - Écran titre 2x2 (Matchs / Histoire / Réglages / Comptes)
+  - Pages avec cartes, liens vers lobby, admin, intro
+  - Histoire marquée « Bientôt »
+  - CSS complet + chemins Menu/ (casse Linux)
+  - Skip intro + secours titre 8 s
+
+Ouvrir : /menu.html  ou  /menu.html?skip

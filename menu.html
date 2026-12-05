@@ -6,11 +6,15 @@
   <title>Frontmark</title>
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="Menu/menu.css">
+  <style>
+    /* Secours si Menu/menu.css ne charge pas (casse Linux) */
+    .hidden { display: none !important; }
+    html, body { margin: 0; height: 100%; background: #05070a; color: #e8eef2; overflow: hidden; }
+    #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+  </style>
 </head>
 <body>
   <canvas id="bg"></canvas>
-
-  <!-- Intro : bandes de cinéma + titre + boutons -->
   <div id="bars"><i></i><i></i></div>
   <div id="fade"></div>
 
@@ -18,19 +22,18 @@
     <h1 id="logo" aria-label="Frontmark"></h1>
     <p id="tagline">Seconde Guerre mondiale · Front de l'Est</p>
     <div id="mainbtns">
-      <button data-page="matchs"><b>Matchs</b><small>Parties libres et multijoueur</small></button>
-      <button data-page="histoire"><b>Histoire</b><small>Campagne</small></button>
-      <button data-page="reglages"><b>Réglages</b><small>Contrôles, image, son</small></button>
-      <button data-page="comptes"><b>Comptes</b><small>Profil et connexion</small></button>
+      <button type="button" data-page="matchs"><b>Matchs</b><small>Parties libres et multijoueur</small></button>
+      <button type="button" data-page="histoire"><b>Histoire</b><small>Campagne · monde ouvert</small></button>
+      <button type="button" data-page="reglages"><b>Réglages</b><small>Contrôles, image, son</small></button>
+      <button type="button" data-page="comptes"><b>Comptes</b><small>Profil et connexion</small></button>
     </div>
   </section>
 
-  <button id="skip" class="hidden">Passer l'intro ▸</button>
+  <button type="button" id="skip" class="hidden">Passer l'intro ▸</button>
 
-  <!-- Pages classiques -->
   <section id="page" class="hidden">
     <header id="page-head">
-      <button id="back">◂ Retour</button>
+      <button type="button" id="back">◂ Retour</button>
       <h2 id="page-title"></h2>
     </header>
     <div id="page-body"></div>
