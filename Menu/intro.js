@@ -320,7 +320,12 @@
     global.addEventListener("resize", resize); resize();
     clock = new THREE.Clock(); started = true; global.requestAnimationFrame(frame);
   };
-  Intro.skip = function () { if (skipped) return; skipped = true; t = Math.max(t, T_END); };
+  Intro.skip = function () {
+    if (skipped) return;
+    skipped = true;
+    t = Math.max(t, T_END);
+    if (!titleShown) { titleShown = true; if (onTitle) onTitle(); }
+  };
   Intro.isTitle = () => titleShown;
   Intro.time = () => t;
   global.Intro = Intro;
