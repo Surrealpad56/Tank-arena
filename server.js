@@ -512,7 +512,7 @@ const fileCache = new Map();   // chemin → { mtime, size, etag, raw, gz, br }
 const PRIVATE_FILES = new Set(["server.js", "package.json", "package-lock.json", "render.yaml", ".gitignore"]);
 /* Liste blanche : seuls ces dossiers et extensions sont publics. Tout le reste
    (data/, node/, cloudflared*.exe, *.tmp, scripts .bat, fichiers cachés…) est refusé. */
-const PUBLIC_DIRS = new Set(["js", "css", "models", "docs"]);
+const PUBLIC_DIRS = new Set(["js", "css", "models", "docs", "menu", "campaign"]);
 const PUBLIC_EXT = new Set([".html", ".js", ".css", ".png", ".jpg", ".svg", ".glb", ".gltf", ".obj", ".txt", ".ico", ".woff2", ".md"]);
 function isPublicFile(file) {
   const rel = path.relative(ROOT, file).replace(/\\/g, "/");
