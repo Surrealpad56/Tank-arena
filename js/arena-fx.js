@@ -45,15 +45,23 @@ const FX = (function () {
     geo.setAttribute("aSize", new THREE.BufferAttribute(siz, 1));
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: true, fog: false,
+      transparent: true, depthWrite: false, depthTest: true, fog: true,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { uScale: { value: 500 }, uTex: { value: puffTex } },
+      uniforms: THREE.UniformsUtils.merge([
+        THREE.UniformsLib.fog,
+        { uScale: { value: 500 }, uTex: { value: puffTex } }
+      ]),
       vertexShader: `attribute vec4 aColor; attribute float aSize; attribute float aSeed; uniform float uScale; varying vec4 vC; varying float vSeed;
-        void main(){ vC = aColor; vSeed = aSeed; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(aSize * uScale / max(0.1,-mv.z), 0.0, 480.0); gl_Position = projectionMatrix * mv; }`,
+        #include <fog_pars_vertex>
+        void main(){ vC = aColor; vSeed = aSeed; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(aSize * uScale / max(0.1,-mv.z), 0.0, 480.0); gl_Position = projectionMatrix * mv;
+          #include <fog_vertex>
+        }`,
       fragmentShader: `uniform sampler2D uTex; varying vec4 vC; varying float vSeed;
+        #include <fog_pars_fragment>
         void main(){ float c = cos(vSeed), s = sin(vSeed); vec2 uv = mat2(c,-s,s,c) * (gl_PointCoord - 0.5) + 0.5;
           float m = texture2D(uTex, uv).a; if (m < 0.02) discard;
           gl_FragColor = vec4(vC.rgb * (0.78 + 0.42 * m), vC.a * m);
+          #include <fog_fragment>
           #include <encodings_fragment>
         }`
     });

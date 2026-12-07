@@ -26,6 +26,7 @@ const InfantryFoot = (function () {
   let deadT = 0, dmgFlash = 0, dmgDir = null, dmgDirT = 0, recoil = 0, fovKick = 0, landT = 0, flinchT = 0, throwT = 0, grenCd = 0;
   let curCrouch = 0, curAim = 0, curSprint = 0, curMove = 0, bodyYaw = 0, mvF = 0, mvS = 0, backward = false;
   let bullets = [], rockets = [], smokes = [], casings = [], grenades = [], flashSprite = null, tmpV = null;
+  const ammoCaches = [];
   const hud = {};
 
   /* ───── Terrain & collisions (scène → sim) ───── */
@@ -52,6 +53,47 @@ const InfantryFoot = (function () {
   const tankPos = t => t.view.root.position;
   F.isOnFoot = () => !!(Infantry.enabled && !Infantry.inVehicle && F.active);
   F.worldPos = () => ({ x: F.x, y: F.y, z: F.z });
+  function spawnAmmoCaches() {
+    if (ammoCaches.length || typeof World === "undefined" || !World.S || !World.S.scene) return;
+    const spots = [[0.18, 0.22], [0.82, 0.78], [0.28, 0.62], [0.72, 0.38], [0.15, 0.5], [0.85, 0.5], [0.5, 0.18], [0.5, 0.82]];
+    const box = new THREE.BoxGeometry(0.62, 0.28, 0.4);
+    for (const [fx, fz] of spots) {
+      const x = fx * MAP_WIDTH * PX, z = fz * MAP_HEIGHT * PX, y = gH(x, z);
+      const mesh = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x6a5830, roughness: 0.72 }));
+      mesh.position.set(x, y + 0.16, z); mesh.castShadow = true; mesh.frustumCulled = false;
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.06, 0.42), new THREE.MeshStandardMaterial({ color: 0x3c6a38, roughness: 0.6 }));
+      lid.position.y = 0.16; mesh.add(lid);
+      World.S.scene.add(mesh);
+      ammoCaches.push({ mesh, x, z, alive: true, t: 0 });
+    }
+  }
+  function nearestCache() {
+    let best = null, bd = 2.6;
+    for (const c of ammoCaches) {
+      if (!c.alive) continue;
+      const d = Math.hypot(c.x - F.x, c.z - F.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+  F.tryPickup = function () {
+    if (!F.active || Infantry.inVehicle || Infantry.dead) return false;
+    spawnAmmoCaches();
+    const c = nearestCache(); if (!c) return false;
+    for (const w of Infantry.weapons || []) {
+      const mag = (w.data && w.data.ammo) || 30;
+      w.reserve = Math.min(mag * 10, (w.reserve || 0) + mag * 4);
+      if ((w.ammo || 0) <= 0) { const take = Math.min(mag, w.reserve); w.ammo = take; w.reserve -= take; }
+    }
+    const cd = classData();
+    Infantry.grenades = Math.min((cd.grenades || 2) + 2, (Infantry.grenades || 0) + 1);
+    c.alive = false; c.mesh.visible = false; c.t = 55;
+    if (typeof HUD !== "undefined") HUD.toast("Munitions récupérées");
+    return true;
+  };
+  function updateCaches(dt) {
+    for (const c of ammoCaches) if (!c.alive) { c.t -= dt; if (c.t <= 0) { c.alive = true; c.mesh.visible = true; c.mesh.position.y = gH(c.x, c.z) + 0.16; } }
+  }
   const classData = () => { try { return InfantryClasses.get(Infantry.classKey) || {}; } catch (e) { return {}; } };
   const isAT = w => !!(w && w.data && w.data.category === "at");
 
@@ -598,7 +640,7 @@ const InfantryFoot = (function () {
     }
     hud.rel.style.opacity = reloadT > 0 ? 1 : 0; hud.relf.style.width = reloadT > 0 ? Math.round((1 - reloadT / reloadMax) * 100) + "%" : "0%";
     let msg = "";
-    if (I.dead) msg = ""; else if (F.nearTank()) msg = "<b>F</b> — Monter dans le char"; else if (w && w.ammo === 0 && w.reserve > 0 && reloadT <= 0) msg = "<b>R</b> — Recharger";
+    if (I.dead) msg = ""; else if (F.nearTank()) msg = "<b>F</b> — Monter dans le char"; else if (nearestCache()) msg = "<b>E</b> — Récupérer les munitions"; else if (w && w.ammo === 0 && w.reserve > 0 && reloadT <= 0) msg = "<b>R</b> — Recharger";
     hud.prompt.innerHTML = msg; hud.prompt.classList.toggle("on", !!msg);
     if (I.dead) hud.cd.textContent = Math.max(0, Math.ceil(RESPAWN_TIME - deadT));
     /* repère du char à l'écran */
@@ -624,7 +666,8 @@ const InfantryFoot = (function () {
     ensureRig(); buildHUD();
     if (Game.paused) return;
     hitMarkT = Math.max(0, hitMarkT - dt);
-    updateCasings(dt); updateGrenades(dt); updateBullets(dt); updateRockets(dt); updateSmokes(dt); fovKick = Math.max(0, fovKick - dt * 22);
+    updateCasings(dt);
+    updateCaches(dt); updateGrenades(dt); updateBullets(dt); updateRockets(dt); updateSmokes(dt); fovKick = Math.max(0, fovKick - dt * 22);
     if (I.dead) {
       deadT += dt; animate(dt); rig.root.position.set(F.x, F.y, F.z); updateHUD(dt);
       if (deadT >= RESPAWN_TIME) respawn(); return;
@@ -719,7 +762,7 @@ const InfantryFoot = (function () {
      ========================================================================== */
   F.init = function () {
     if (F._inited || typeof Infantry === "undefined" || typeof Cam === "undefined") return;
-    F._inited = true; buildHUD();
+    F._inited = true; buildHUD(); spawnAmmoCaches();
     const origCam = Cam.update;
     Cam.update = function (dt, cam) {
       if (F.active && !Infantry.inVehicle) {

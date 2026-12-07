@@ -387,7 +387,7 @@ const World = (function () {
     S.renderer = rend;
     const vis = S.vis;
     const scene = new THREE.Scene(); S.scene = scene;
-    scene.fog = new THREE.Fog(vis.horizon, q.far * 0.42 * (vis.fogK || 1), q.far * (vis.fogF || 1));
+    scene.fog = new THREE.Fog(vis.horizon, q.far * 0.78 * (vis.fogK || 1), Math.max(q.far * 1.15, q.far * (vis.fogF || 1)));
     scene.background = new THREE.Color(vis.horizon);
     const cam = new THREE.PerspectiveCamera(Settings.get("fov"), window.innerWidth / window.innerHeight, 0.3, Math.max(3200, q.far * 1.4)); S.camera = cam;
     scene.add(cam);

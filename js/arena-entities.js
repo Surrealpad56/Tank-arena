@@ -493,7 +493,8 @@ class Tank extends Item {
     if (this.int && this.int.fire && Math.random() < 0.7) FX.fire(wx - Math.sin(this.alphaTank) * P.L * 0.3, gy + P.hullTop + 0.3, wz + Math.cos(this.alphaTank) * P.L * 0.3, 0.8);
     if (this.engineHealth < 50 && Math.random() < 0.3) FX.damageSmoke(wx - Math.sin(this.alphaTank) * P.L * 0.35, gy + P.hullTop + 0.2, wz + Math.cos(this.alphaTank) * P.L * 0.35, this.engineHealth < 20);
     Look.Tracks.mark(this, this.speed);
-    if (Math.abs(this.speed) > 0.6) {
+    const shown = !this.view || !this.view.root || this.view.root.visible;
+    if (shown && Math.abs(this.speed) > 0.6) {
       this.dustTimer += Math.abs(this.speed);
       if (this.dustTimer > 2.2) {
         this.dustTimer = 0;

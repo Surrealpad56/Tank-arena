@@ -45,6 +45,7 @@ function setupControls(canvas) {
       else if (e.code === "ControlLeft" || e.code === "ControlRight") Input.crouch = true;
       else if (e.code === "Space") Input.jump = true;
       else if (e.code === "KeyR") Infantry.reload();
+      else if (e.code === "KeyE") { if (typeof InfantryFoot !== "undefined") InfantryFoot.tryPickup(); }
       else if (e.code === "KeyC") Infantry.toggleCamera();
       else if (e.code === "KeyG") { if (Infantry.throwGrenade) Infantry.throwGrenade(); }
       else if (e.code === "Digit1" || e.code === "Numpad1") Infantry.switchWeapon(0);

@@ -76,7 +76,11 @@ function tickEnemySpotting(enemy) {
 
   // Collecte des observateurs (joueur + bots alliés vivants)
   const viewers = [];
-  if (localTank && !localTank.destroyed) viewers.push(localTank);
+  const onFoot = typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot && InfantryFoot.isOnFoot();
+  if (onFoot && localTank) {
+    const p = InfantryFoot.worldPos();
+    viewers.push({ x: p.x * M2PX, y: p.z * M2PX, eyeZ: (p.y + 1.62) * M2PX, teamId: localTank.teamId });
+  } else if (localTank && !localTank.destroyed) viewers.push(localTank);
   for (const it of items) {
     if (it instanceof Tank && !it.destroyed && it !== localTank && it.teamId === localTank.teamId) viewers.push(it);
   }
