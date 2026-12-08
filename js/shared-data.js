@@ -202,12 +202,12 @@ const TANK_MODULES =
   },
   "Matilda Mk.II": {
     "canon": true,
-    "speed": 240,
-    "reverseSpeed": -300,
-    "crew": 4,
+    "speed": 2400,
+    "reverseSpeed": -3000,
+    "crew": 40,
     "turretRotSpeed": 1200,
-    "weightTons": 26.9,
-    "reloadSec": 4,
+    "weightTons": 0.1,
+    "reloadSec": 0.01,
     "armor": {
       "hullFront": {
         "thickness": 78000,
@@ -252,7 +252,7 @@ const TANK_MODULES =
         "drag": 0.01,
         "penetration": 9600000,
         "damage": 4000000,
-        "explosion": 999,
+        "explosion": 9990,
         "fuze": true
       },
       "HE": {
@@ -270,9 +270,9 @@ const TANK_MODULES =
     "trackLeft": true,
     "trackRight": true,
     "trackArmor": {
-      "front": 20,
-      "side": 25,
-      "rear": 20
+      "front": 20000,
+      "side": 25000,
+      "rear": 20000
     }
   },
   "M24 Chaffee": {
