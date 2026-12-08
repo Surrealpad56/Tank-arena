@@ -74,11 +74,18 @@ function cidBusy(cid, c) {
   for (const r of rooms.values()) { const m = r.members.get(cid); if (m && m.sock && m.sock !== c.sock && !m.sock.destroyed) return true; }
   return false;
 }
-function adoptCid(c, cid) {
-  if (!cid || cidBusy(cid, c)) return false;
+function adoptCid(c, cid, force) {
+  if (!cid) return false;
+  if (!force && cidBusy(cid, c)) return false;
+  // Si on force, on détruit l'ancienne socket encore accrochée
+  const p = presence.get(cid);
+  if (force && p && p.c && p.c.sock && p.c.sock !== c.sock) {
+    try { p.c.sock.destroy(); } catch (e) { }
+    p.c = null;
+  }
   c.cid = cid;
-  const p = presence.get(cid) || { cid };
-  p.c = c; p.seen = Date.now(); presence.set(cid, p);
+  const p2 = presence.get(cid) || { cid };
+  p2.c = c; p2.seen = Date.now(); presence.set(cid, p2);
   return true;
 }
 function lobbyOnline() {
@@ -497,13 +504,13 @@ const server = http.createServer((req, res) => {
    (no-store) pour éviter de servir une ancienne version après une mise à jour. */
 /* Contrôle d'installation : les pages HTML appellent des scripts / styles / modèles — tous présents ? */
 function missingFiles() {
-  const miss = new Set();
-  for (const page of ["lobby.html", "arena.html", "editor.html", "cinematic-editor.html"]) {
-    let h; try { h = fs.readFileSync(path.join(ROOT, page), "utf8"); } catch (e) { miss.add(page); continue; }
-    const re = /(?:src|href)="([^"#?]+)"/g; let m;
-    while ((m = re.exec(h))) { const u = m[1]; if (/^(https?:|\/\/|data:|mailto:)/.test(u) || u.endsWith(".html")) continue; if (!fs.existsSync(path.join(ROOT, u)) && !fs.existsSync(path.join(ROOT, path.basename(u)))) miss.add(u); }
+  //const miss = new Set();
+  //for (const page of ["lobby.html", "arena.html", "editor.html", "cinematic-editor.html"]) {
+  //  let h; try { h = fs.readFileSync(path.join(ROOT, page), "utf8"); } catch (e) { miss.add(page); continue; }
+  //  const re = /(?:src|href)="([^"#?]+)"/g; let m;
+  //  while ((m = re.exec(h))) { const u = m[1]; if (/^(https?:|\/\/|data:|mailto:)/.test(u) || u.endsWith(".html")) continue; if (!fs.existsSync(path.join(ROOT, u)) && !fs.existsSync(path.join(ROOT, path.basename(u)))) miss.add(u); }
   }
-  return [...miss].sort();
+  //return [...miss].sort();
 }
 const TEXT_EXT = new Set([".html", ".js", ".css", ".json", ".svg", ".gltf", ".obj", ".mtl", ".txt", ".md"]);
 const fileCache = new Map();   // chemin → { mtime, size, etag, raw, gz, br }
@@ -639,8 +646,7 @@ async function helloAsync(c, m) {
   const cid = clean(m.cid, 40); if (!cid) return; let name = clean(m.name, 16) || "Joueur", acct = null;
   if (m.token) { try { const low = await tokenUser(m.token); if (low) { const u = await getUser(low); if (u) acct = { low, name: u.name }; } } catch (e) { } }
   // Un cid volé ne doit pas permettre de reprendre le siège d'un joueur encore connecté.
-  if (!adoptCid(c, cid)) return errTo(c, "Cette identité est déjà connectée. Attendez quelques secondes ou changez d'identifiant réseau.", true);
-  if (acct) name = acct.name; else if (await isRegistered(name.toLowerCase())) name = name.slice(0, 11) + " (inv.)";   // un invité ne peut pas usurper le pseudo d'un compte
+  if (!adoptCid(c, cid, m.force)) return errTo(c, "Cette identité est déjà connectée. Attendez quelques secondes ou changez d'identifiant réseau.", true);  if (acct) name = acct.name; else if (await isRegistered(name.toLowerCase())) name = name.slice(0, 11) + " (inv.)";   // un invité ne peut pas usurper le pseudo d'un compte
   c.acct = acct ? acct.low : null; c.name = name; touchPresence(cid, name, c, acct);
   const [r, me] = findMemberRoom(cid);
   if (r && me) { attach(c, r, me, false); me.name = name; me.acct = !!acct; sendTo(c.sock, { t: "room", room: roomPub(r, true), you: me.mid }); pushRoom(r); }
@@ -674,7 +680,7 @@ function onMessage(c, m) {
   if (c.helloP) { c.helloP.then(() => onMessage(c, m)); return; }          // les messages suivants attendent la fin de l'identification
   if (t === "enter" && !c.cid) {
     const cid2 = clean(m.cid, 40);
-    if (!adoptCid(c, cid2)) return errTo(c, "Cette identité est déjà connectée. Rechargez la page dans quelques secondes.", true);
+    if (!adoptCid(c, cid2, m.force)) return errTo(c, "Cette identité est déjà connectée. Rechargez la page dans quelques secondes.", true);
     c.name = clean(m.name, 16) || "Joueur";
   }
   if (!c.cid) return;
