@@ -7,6 +7,11 @@
    • Choix de l'équipe : libre / automatique / placée par l'hôte.
    Protocole : voir server.js (WebSocket, messages hello / create / join / cfg / team / ready / kick / start…).
    ========================================================================== */
+// Bouton pour débloquer l'identité réseau en cas de message "déjà connecté"
+window.resetCid = function () {
+  localStorage.removeItem("MpCid");
+  location.reload();
+};
 const Salons = (function () {
   const E = escHTML, S = { root: null, ws: null, ok: false, rooms: [], online: [], room: null, you: null, chat: [], pollT: null, retryT: null, err: null, launching: false, tankSent: null };
   const TM = { free: "Libre : chacun choisit", auto: "Automatique : équilibrée", host: "Placées par l'hôte" };
