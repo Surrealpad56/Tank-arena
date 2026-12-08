@@ -246,7 +246,7 @@ const TANK_MODULES =
         "fuze": false
       },
       "APDS": {
-        "muzzleVelocity": 122,
+        "muzzleVelocity": 1220,
         "mass": 900,
         "caliber": 4000,
         "drag": 0.01,
