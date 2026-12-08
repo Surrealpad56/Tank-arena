@@ -207,7 +207,7 @@ const TANK_MODULES =
     "crew": 40,
     "turretRotSpeed": 1200,
     "weightTons": 0.1,
-    "reloadSec": 0.01,
+    "reloadSec": 0.1,
     "armor": {
       "hullFront": {
         "thickness": 78000,
@@ -246,7 +246,7 @@ const TANK_MODULES =
         "fuze": false
       },
       "APDS": {
-        "muzzleVelocity": 122000,
+        "muzzleVelocity": 122,
         "mass": 900,
         "caliber": 4000,
         "drag": 0.01,
