@@ -142,8 +142,7 @@ const Salons = (function () {
     let cta;
     if (playing) cta = `<button class="btn primary big" data-sa="enter">Rejoindre la partie en cours</button>${host ? `<button class="btn" data-sa="reset">Rouvrir le salon</button>` : ""}`;
     else if (host) cta = `<button class="btn primary big" data-sa="start">Lancer la partie</button><span class="muted">${notReady ? notReady + " joueur" + (notReady > 1 ? "s" : "") + " pas prêt" + (notReady > 1 ? "s" : "") : "Tout le monde est prêt"} · ${r.members.length} joueur${r.members.length > 1 ? "s" : ""}</span>`;
-    else cta = `<button class="btn ${mm && mm.ready ? "" : "primary"} big" data-sa="ready">${mm && mm.ready ? "Annuler « prêt »" : "Je suis prêt"}</button><span class="muted">En attente du lancement par ${E(hostM ? hostM.name : "l'hôte")}</span>`;
-    const ctrl = host
+    else cta = `<button class="btn ${mm && mm.ready ? "" : "primary"} big" data-sa="ready">${mm && mm.ready ? "Annuler « prêt »" : "Je suis prêt"}</button><button class="btn" style="margin-left:8px" onclick="resetCid()">Nouvelle identité</button><span class="muted">En attente du lancement par ${E(hostM ? hostM.name : "l'hôte")}</span>`;    const ctrl = host
       ? `<div class="sl-who host">Vous êtes <b>l'hôte</b> : vous réglez la carte, les bots, le score, la difficulté, les équipes, vous expulsez et lancez la partie.</div>`
       : `<div class="sl-who">Les options sont réglées par l'hôte <b>👑 ${E(hostM ? hostM.name : "?")}</b> (🔒). Vous gérez <b>votre char</b>, <b>votre équipe</b>${r.cfg.teamMode === "free" ? "" : " <i>(verrouillée par l'hôte)</i>"}, « prêt » et le chat.</div>`;
     return `<div class="sl-banner"><div><div class="sl-title">${r.locked ? "🔒 " : ""}${E(r.name)} <span class="tag ${playing ? "amber" : ""}">${playing ? "Partie en cours" : "En préparation"}</span></div>${ctrl}${S.err ? `<div class="note" style="margin-top:8px;border-color:var(--warn,#ff8a3d)">${E(S.err)}</div>` : ""}</div>
