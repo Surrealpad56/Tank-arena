@@ -136,7 +136,7 @@ const weatherRows = cfg => ["weather", "tod"].map(k => `<div class="field"><div>
 
 function launch(over) {
   const cfg = Object.assign(Store.cfg(), over || {}), tank = Store.tank();
-  const a = { mode: cfg.mode, theme: cfg.theme, allies: cfg.allies, enemies: cfg.enemies, difficulty: cfg.difficulty, scoreToWin: cfg.scoreToWin, respawnBots: cfg.respawnBots };
+  const a = { mode: cfg.mode, theme: cfg.theme, allies: cfg.allies, enemies: cfg.enemies, allyInf: cfg.mode === "multi" || cfg.mode === "test" ? 0 : cfg.allyInf | 0, enemyInf: cfg.mode === "multi" || cfg.mode === "test" ? 0 : cfg.enemyInf | 0, difficulty: cfg.difficulty, scoreToWin: cfg.scoreToWin, respawnBots: cfg.respawnBots };
   a.weather = cfg.weather || "auto"; a.tod = cfg.tod || "auto";
   if (cfg.mode === "sandbox") { a.scoreToWin = 0; a.respawnBots = true; }
   if (cfg.mode === "deathmatch") { a.respawnBots = false; }
@@ -159,8 +159,8 @@ function cfgSummary(cfg) {
   switch (cfg.mode) {
     case "test": return [`Champ d'essai`, `${map} · ${cfg.enemies} cible${cfg.enemies > 1 ? "s" : ""} · ${TEST_BEHAV[cfg.testBehavior]} · ${cfg.testDist} m`];
     case "sandbox": return [`Entraînement`, `${map} · ${cfg.enemies} cible${cfg.enemies > 1 ? "s" : ""}`];
-    case "skirmish": return [`Escarmouche · ${cfg.allies + 1} contre ${cfg.enemies}`, `${map} · ${DIFFS[cfg.difficulty]} · premier à ${cfg.scoreToWin}`];
-    case "deathmatch": return [`Deathmatch · ${cfg.allies + 1} contre ${cfg.enemies}`, `${map} · ${DIFFS[cfg.difficulty]} · but : éliminer toute l'équipe ennemie`];
+    case "skirmish": return [`Escarmouche · ${cfg.allies + cfg.allyInf + 1} contre ${cfg.enemies + cfg.enemyInf}`, `${map} · ${DIFFS[cfg.difficulty]} · premier à ${cfg.scoreToWin}`];
+    case "deathmatch": return [`Deathmatch · ${cfg.allies + cfg.allyInf + 1} contre ${cfg.enemies + cfg.enemyInf}`, `${map} · ${DIFFS[cfg.difficulty]} · but : éliminer toute l'équipe ennemie`];
     case "multi": return [`Multijoueur local`, `${map} · équipes automatiques · premier à ${cfg.scoreToWin}`];
     case "campaign": { const m = missionsFor(Store.tank())[Math.min(cfg.mission, 9)]; return [`Mission ${m.num} — ${m.name}`, `${map} · ${m.kills} cibles · ${m.lives} vie${m.lives > 1 ? "s" : ""}${m.timeLimit ? " · " + Math.round(m.timeLimit / 60) + " min" : ""}`]; }
   }
@@ -265,7 +265,7 @@ const SecPlay = {
   render(el) {
     const cfg = Store.cfg(), tank = Store.tank(), I = tankInfo(tank), mode = cfg.mode;
     MapImgs.load();
-    const stepper = (k, v, mn, mx) => `<div class="stepper"><button data-a="step" data-k="${k}" data-d="-1">−</button><output>${v}</output><button data-a="step" data-k="${k}" data-d="1">+</button></div>`;
+    const stepper = (k, v, mn, mx) => `<div class="stepper"><button data-a="step" data-k="${k}" data-d="-5" title="−5">−5</button><button data-a="step" data-k="${k}" data-d="-1">−</button><output>${v}</output><button data-a="step" data-k="${k}" data-d="1">+</button><button data-a="step" data-k="${k}" data-d="5" title="+5">+5</button></div>`;
     const seg = (k, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? "on" : ""}" data-a="set" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div>`;
     const sm = MAPS[cfg.theme];
     const mapInfo = sm ? `<div class="mapinfo"><b>${escHTML(sm.label)}</b><span>${escHTML(sm.place)}</span><p>${escHTML(sm.desc)}</p><em>${escHTML(sm.tags)}</em></div>` : `<div class="mapinfo"><b>Carte aléatoire</b><p>Une des ${MAP_THEMES.length} cartes est tirée au sort au lancement.</p></div>`;
@@ -285,8 +285,10 @@ const SecPlay = {
     } else if (mode === "sandbox" || mode === "skirmish" || mode === "deathmatch") {
       left = `<div class="card"><h3>Carte</h3><div class="body">${maps}</div></div>
         <div class="card" style="margin-top:16px"><h3>Effectifs et règles</h3><div class="body">
-          ${mode === "skirmish" || mode === "deathmatch" ? `<div class="field"><div><b>Alliés</b><small>Chars de votre camp contrôlés par l'IA</small></div>${stepper("allies", cfg.allies)}</div>` : ""}
-          <div class="field"><div><b>${mode === "sandbox" ? "Cibles" : "Ennemis"}</b><small>${mode === "sandbox" ? "Chars adverses, réapparition après destruction" : "Chars adverses contrôlés par l'IA"}</small></div>${stepper("enemies", cfg.enemies)}</div>
+          ${mode === "skirmish" || mode === "deathmatch" ? `<div class="field"><div><b>Chars alliés</b><small>Chars de votre camp contrôlés par l'IA (0 à 20)</small></div>${stepper("allies", cfg.allies)}</div>
+          <div class="field"><div><b>Fantassins alliés</b><small>Soldats à pied de votre camp (0 à 40)</small></div>${stepper("allyInf", cfg.allyInf)}</div>` : ""}
+          <div class="field"><div><b>${mode === "sandbox" ? "Chars cibles" : "Chars ennemis"}</b><small>${mode === "sandbox" ? "Chars adverses, réapparition après destruction (0 à 40)" : "Chars adverses contrôlés par l'IA (1 à 40)"}</small></div>${stepper("enemies", cfg.enemies)}</div>
+          <div class="field"><div><b>Fantassins ennemis</b><small>Soldats à pied adverses : fusils, mitrailleurs, antichars (0 à 80)</small></div>${stepper("enemyInf", cfg.enemyInf)}</div>
           <div class="field"><div><b>Difficulté de l'IA</b><small>Précision, anticipation et cadence de tir</small></div>${seg("difficulty", [["debutant", "Débutant"], ["facile", "Facile"], ["moyen", "Moyen"], ["difficile", "Difficile"], ["expert", "Expert"], ["maitre", "Maître"]], cfg.difficulty)}</div>
           ${weatherRows(cfg)}
           ${mode === "skirmish" ? `<div class="field"><div><b>Score à atteindre</b><small>Destructions + points de zones capturées</small></div>${seg("scoreToWin", [[5, "5"], [10, "10"], [15, "15"], [20, "20"]], cfg.scoreToWin)}</div>
@@ -342,7 +344,7 @@ const SecPlay = {
     on(el, {
       mode: d => { Store.setCfg({ mode: d.id }); rerender(); }, theme: d => { Store.setCfg({ theme: d.v }); rerender(); },
       set: d => { const v = isNaN(+d.v) ? d.v : +d.v; Store.setCfg({ [d.k]: v }); rerender(); },
-      step: d => { const c = Store.cfg(), lim = { allies: [0, 7], enemies: [c.mode === "sandbox" || c.mode === "multi" ? 0 : 1, 8] }[d.k]; Store.setCfg({ [d.k]: Math.max(lim[0], Math.min(lim[1], c[d.k] + +d.d)) }); rerender(); },
+      step: d => { const c = Store.cfg(), lim = (c.mode === "multi" ? { allies: [0, 16], enemies: [0, 16] } : { allies: [0, 20], enemies: [c.mode === "sandbox" ? 0 : 1, 40], allyInf: [0, 40], enemyInf: [0, 80] })[d.k]; Store.setCfg({ [d.k]: Math.max(lim[0], Math.min(lim[1], c[d.k] + +d.d)) }); rerender(); },
       toggleRespawn: () => { Store.setCfg({ respawnBots: !Store.cfg().respawnBots }); rerender(); },
       mission: d => { Store.setCfg({ mission: +d.i }); rerender(); }, goHangar: () => Nav.go("hangar"),
       go: () => { if (mode === "multi") { const n = el.querySelector("#mp-name"), s = el.querySelector("#mp-srv"); if (n) Store.setName(n.value); if (s) Multi.setServer(s.value); Multi.refresh().then(() => launch()); } else launch(); }

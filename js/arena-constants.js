@@ -26,7 +26,7 @@ const ARENA_CFG = (function () {
   const cfg = Object.assign({
     mode: "sandbox",        // sandbox | skirmish | campaign | online
     theme: "random",        // random | identifiant de carte (voir map-defs.js)
-    enemies: 1, allies: 0,
+    enemies: 1, allies: 0, enemyInf: 0, allyInf: 0,   // chars et fantassins IA par camp
     difficulty: "normal",   // easy | normal | hard
     scoreToWin: 10,
     respawnBots: true,
@@ -34,8 +34,11 @@ const ARENA_CFG = (function () {
     weather: "auto", tod: "auto",   // météo (auto | clear | cloudy | rain | storm | snow | fog | sand) et heure (auto | dawn | day | dusk | night)
     mission: null           // { num, name, kills, lives, timeLimit, reward }
   }, c);
-  cfg.enemies = Math.max(0, Math.min(8, cfg.enemies | 0));
-  cfg.allies = Math.max(0, Math.min(7, cfg.allies | 0));
+  cfg.enemies = Math.max(0, Math.min(40, cfg.enemies | 0));
+  cfg.allies = Math.max(0, Math.min(20, cfg.allies | 0));
+  cfg.enemyInf = Math.max(0, Math.min(80, cfg.enemyInf | 0));
+  cfg.allyInf = Math.max(0, Math.min(40, cfg.allyInf | 0));
+  if (cfg.mode === "multi" || cfg.mode === "test") cfg.enemyInf = cfg.allyInf = 0;
   return cfg;
 })();
 const MAP_THEME = (ARENA_CFG.theme && MAP_THEMES.includes(ARENA_CFG.theme)) ? ARENA_CFG.theme : MAP_THEMES[Math.floor(Math.random() * MAP_THEMES.length)];

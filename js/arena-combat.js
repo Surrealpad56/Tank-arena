@@ -39,7 +39,7 @@ function captureScores() { return Rules.captureScores(); }
 let SCORE_TO_WIN_LIVE = Rules.scoreToWin;
 
 function livingTanksForTeam(team) {
-  return items.filter(it => it instanceof Tank && !it.destroyed && it.teamId === team).length;
+  return items.filter(it => it instanceof Tank && !it.destroyed && it.teamId === team).length + (typeof BotInfantry !== "undefined" && BotInfantry.enabled ? BotInfantry.count(team) : 0);
 }
 
 function checkWinCondition() {
@@ -72,11 +72,13 @@ function freeSpotNear(cx, cy, margin) {
   return { x: clamp(MAP_WIDTH / 2, 220, MAP_WIDTH - 220), y: clamp(MAP_HEIGHT / 2, 220, MAP_HEIGHT - 220) };
 }
 function getSpawnPoint(team, slot, n) {
-  const k = slot === undefined ? Math.random() * 6 : slot, cnt = n || 6, c = MAP_LAYOUT.spawn[team === "A" ? "A" : "B"];
+  /* au-delà de 8 chars par camp : plusieurs rangées (derrière la première), pour ne pas empiler les véhicules */
+  const PER_ROW = 8, total = n || 6, row = slot === undefined ? 0 : Math.floor(slot / PER_ROW);
+  const k = slot === undefined ? Math.random() * 6 : (total > PER_ROW ? slot % PER_ROW : slot), cnt = total > PER_ROW ? Math.min(PER_ROW, total - row * PER_ROW) : total, c = MAP_LAYOUT.spawn[team === "A" ? "A" : "B"];
   const dx = MAP_WIDTH / 2 - c[0], dy = MAP_HEIGHT / 2 - c[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;   // direction vers le centre
   let x = c[0], y = c[1], ok = false;
   for (let t = 0; t < 10; t++) {
-    const off = (k - (cnt - 1) / 2) * 300 + (Math.random() - 0.5) * 60, depth = (Math.random() - 0.5) * 240;
+    const off = (k - (cnt - 1) / 2) * 300 + (Math.random() - 0.5) * (total > PER_ROW ? 30 : 60), depth = (Math.random() - 0.5) * (total > PER_ROW ? 90 : 240) - row * 640;
     x = clamp(c[0] - uy * off + ux * depth, 200, MAP_WIDTH - 200); y = clamp(c[1] + ux * off + uy * depth, 200, MAP_HEIGHT - 200);
     if (!obstacleBlocksPoint(x, y, 70)) { ok = true; break; }
   }

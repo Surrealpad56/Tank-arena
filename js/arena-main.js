@@ -50,7 +50,7 @@ async function boot() {
     HUD.setLoading(0.92, "Mise en place des équipes…");
     await new Promise(r => setTimeout(r, 0));
     spawnLocalPlayer();
-    bots.forEach(([team, i, key]) => { const b = spawnBot(team, i, 6, key); if (ARENA_CFG.mode === "test" && team === "B") placeTestTarget(b, i, ARENA_CFG.enemies); Net.regBot(b); });
+    bots.forEach(([team, i, key]) => { const b = spawnBot(team, i, Math.max(6, team === teamId ? ARENA_CFG.allies : ARENA_CFG.enemies), key); if (ARENA_CFG.mode === "test" && team === "B") placeTestTarget(b, i, ARENA_CFG.enemies); Net.regBot(b); });
     if (Net.on) Net.populate();
     HUD.prepareMinimap();
     Cam.init(); setupControls(canvas);
@@ -70,6 +70,7 @@ async function boot() {
       /* Le joueur commence dans son char : le fantassin est « à bord » (panneau fantassin masqué, soldat invisible). */
       if (Infantry.enterVehicle) Infantry.enterVehicle(localTank, true);
     }
+    if (typeof BotInfantry !== "undefined" && ARENA_CFG.mode !== "multi" && ARENA_CFG.mode !== "test" && ((ARENA_CFG.allyInf | 0) + (ARENA_CFG.enemyInf | 0)) > 0) { HUD.setLoading(0.97, "Déploiement de l'infanterie…"); await new Promise(r => setTimeout(r, 0)); BotInfantry.init(); }
     window.__ready = true;
 
     beginPlay();
@@ -149,6 +150,7 @@ function frame(now) {
   HUD.update(dt, S.camera, Rules);
   if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle) Infantry.update(dt, Input);
   if (typeof InfantryWeapons !== "undefined" && InfantryWeapons.enabled) InfantryWeapons.update(dt);
+  if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) BotInfantry.update(live ? dt : 0);
   World.render();
 }
 

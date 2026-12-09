@@ -100,138 +100,41 @@ const InfantryFoot = (function () {
   /* ==========================================================================
      CORPS ARTICULÉ
      ========================================================================== */
-  function box(w, h, d, color, y, rough) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: rough || .85 }));
-    m.position.y = y || 0; m.castShadow = true; m.frustumCulled = false; return m;
-  }
-  function limb(len, w, color) { const g = new THREE.Group(); g.add(box(w, len, w * 1.05, color, -len / 2)); return g; }
   function glowTexture() {
     const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,230,1)"); gr.addColorStop(.25, "rgba(255,200,90,.9)"); gr.addColorStop(1, "rgba(255,120,20,0)");
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
   }
-  function buildRig() {
-    const UNI = 0x59613f, UNI2 = 0x4a5136, PANTS = 0x484c39, BOOT = 0x2b2420, SKIN = 0xc79a76, GEAR = 0x3a3d2c, STEEL = 0x4f5648;
-    const root = new THREE.Group(), r = { root };
-    r.hips = new THREE.Group(); r.hips.position.y = 0.95; root.add(r.hips);
-    r.pelvis = box(0.36, 0.2, 0.22, PANTS, 0); r.hips.add(r.pelvis);
-    r.torso = new THREE.Group(); r.hips.add(r.torso);
-    r.chest = box(0.42, 0.5, 0.24, UNI, 0.3); r.torso.add(r.chest);
-    r.torso.add(box(0.43, 0.07, 0.25, GEAR, 0.07));
-    const pack = box(0.34, 0.38, 0.16, GEAR, 0.33); pack.position.z = -0.2; r.torso.add(pack);
-    const roll = box(0.36, 0.1, 0.12, 0x5d5236, 0.58); roll.position.z = -0.2; r.torso.add(roll);
-    const pouchL = box(0.1, 0.12, 0.07, GEAR, 0.12); pouchL.position.set(-0.12, 0.12, 0.15); r.torso.add(pouchL);
-    const pouchR = pouchL.clone(); pouchR.position.x = 0.12; r.torso.add(pouchR);
-    r.neck = new THREE.Group(); r.neck.position.y = 0.6; r.torso.add(r.neck);
-    r.head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), new THREE.MeshStandardMaterial({ color: SKIN, roughness: .8 }));
-    r.head.position.y = 0.13; r.head.castShadow = true; r.neck.add(r.head);
-    r.helmet = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), new THREE.MeshStandardMaterial({ color: STEEL, roughness: .55, metalness: .3 }));
-    r.helmet.position.y = 0.15; r.helmet.castShadow = true; r.neck.add(r.helmet);
-    function arm(side) {
-      const sh = new THREE.Group(); sh.position.set(0.26 * side, 0.5, 0); r.torso.add(sh);
-      const up = limb(0.28, 0.1, UNI2); sh.add(up);
-      const el = new THREE.Group(); el.position.y = -0.28; up.add(el);
-      const lo = limb(0.27, 0.085, UNI2); el.add(lo);
-      lo.add(box(0.08, 0.09, 0.1, 0x35302a, -0.3));
-      return { sh, el };
-    }
-    r.armR = arm(1); r.armL = arm(-1);
-    r.gun = new THREE.Group(); r.gun.position.set(0.1, 0.36, 0.28); r.torso.add(r.gun);
-    const stock = box(0.05, 0.1, 0.28, 0x6a4a2c, 0, .7); stock.position.z = -0.2; r.gun.add(stock);
-    const body = box(0.05, 0.07, 0.5, 0x2b2b2b, 0, .45); body.position.z = 0.1; r.gun.add(body);
-    r.barrel = box(0.025, 0.025, 0.4, 0x1c1c1c, 0, .35); r.barrel.position.z = 0.55; r.gun.add(r.barrel);
-    const hand = box(0.05, 0.05, 0.25, 0x6a4a2c, -0.05, .7); hand.position.z = 0.3; r.gun.add(hand);
-    r.mag = box(0.04, 0.14, 0.07, 0x1f1f1f, -0.1, .4); r.mag.position.z = 0.05; r.gun.add(r.mag);
-    r.tube = box(0.11, 0.11, 1.1, 0x4a4f3c, 0.02, .6); r.tube.position.z = 0.25; r.tube.visible = false; r.gun.add(r.tube);   // lance-roquettes (classe antichar)
-    r.muzzleAnchor = new THREE.Object3D(); r.muzzleAnchor.position.z = 0.78; r.gun.add(r.muzzleAnchor);
-    r.muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.26, 6), new THREE.MeshBasicMaterial({ color: 0xffc060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    r.muzzle.rotation.x = Math.PI / 2; r.muzzle.position.z = 0.9; r.gun.add(r.muzzle);
-    flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    flashSprite.scale.setScalar(0.6); World.S.scene.add(flashSprite);
-    function leg(side) {
-      const th = new THREE.Group(); th.position.set(0.11 * side, -0.05, 0); r.hips.add(th);
-      const up = limb(0.45, 0.15, PANTS); th.add(up);
-      const kn = new THREE.Group(); kn.position.y = -0.45; up.add(kn);
-      const lo = limb(0.45, 0.12, PANTS); kn.add(lo);
-      const boot = box(0.13, 0.1, 0.27, BOOT, -0.47); boot.position.z = 0.05; lo.add(boot);
-      return { th, kn };
-    }
-    r.legR = leg(1); r.legL = leg(-1);
-    root.traverse(o => { o.frustumCulled = false; });
-    return r;
-  }
   function ensureRig() {
     if (rig || !World || !World.S) return;
     tmpV = new THREE.Vector3();
-    rig = buildRig(); rig.root.visible = false; World.S.scene.add(rig.root);
+    rig = InfantryBody.build(Infantry.nation || "ger"); rig.root.visible = false; World.S.scene.add(rig.root);
+    flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    flashSprite.scale.setScalar(0.6); World.S.scene.add(flashSprite);
     flash = new THREE.PointLight(0xffc060, 0, 9); World.S.scene.add(flash);
   }
   function applyWeaponLook() {
     if (!rig) return;
-    const at = isAT(Infantry.currentWeapon), lmg = Infantry.currentWeapon && Infantry.currentWeapon.data && Infantry.currentWeapon.data.category === "lmg";
-    rig.tube.visible = at; rig.barrel.visible = !at; rig.mag.visible = !at;
-    rig.gun.scale.setScalar(lmg ? 1.1 : 1);
+    const w = Infantry.currentWeapon, cat = w && w.data && w.data.category;
+    InfantryBody.setWeapon(rig, cat === "at" ? "at" : cat === "lmg" ? "lmg" : cat === "smg" ? "smg" : "rifle");
   }
 
   /* ───── Animation (chaque image) ───── */
+  const poseS = { speed: 0, moving: false, sprint: false, crouch: false, aim: false, air: false, pitch: 0, twist: 0, back: false, strafe: 0, recoil: 0, reload: -1, throwT: -1, land: 0, flinch: 0, dead: -1, deathStyle: 0, hold: false };
+  let deathStyle = 0, curSpeed = 0;
   function animate(dt) {
-    const I = Infantry, r = rig, k = Math.min(1, dt * 10);
-    const moving = I.moving && F.onGround, sprint = I.sprinting && moving, crouch = !!I.crouching;
-    curCrouch += ((crouch ? 1 : 0) - curCrouch) * k;
-    curAim += ((F.ads ? 1 : 0) - curAim) * k;
-    curSprint += ((sprint ? 1 : 0) - curSprint) * k;
-    curMove += ((moving ? 1 : 0) - curMove) * k;
-    idleT += dt;
-    bobT += dt * (sprint ? 9.5 : crouch ? 4.5 : 6.5) * (moving ? 1 : 0) * (backward ? -1 : 1);
-    const p = bobT, s = Math.sin(p), c = Math.cos(p);
-    const amp = (0.55 + 0.35 * curSprint) * curMove;
-    const pitch = Cam.pitch;
+    const I = Infantry, r = rig, S = poseS;
+    const moving = !!(I.moving && F.onGround), sprint = !!(I.sprinting && moving);
+    curSprint += ((sprint ? 1 : 0) - curSprint) * Math.min(1, dt * 10); curCrouch += ((I.crouching ? 1 : 0) - curCrouch) * Math.min(1, dt * 10); curAim += ((F.ads ? 1 : 0) - curAim) * Math.min(1, dt * 10);
     landT = Math.max(0, landT - dt * 3.2); flinchT = Math.max(0, flinchT - dt * 4); throwT = Math.max(0, throwT - dt);
-    if (I.dead) {
-      const t = Math.min(1, deadT / 0.9), e = 1 - Math.pow(1 - t, 3);
-      r.hips.position.y = 0.95 - 0.8 * e; r.hips.rotation.x = -1.45 * e; r.torso.rotation.set(0, 0, 0);
-      r.legR.th.rotation.x = r.legL.th.rotation.x = 0.2 * e; r.legR.kn.rotation.x = r.legL.kn.rotation.x = 0.3 * e;
-      r.armR.sh.rotation.set(-0.6 * (1 - e), 0, 0.9 * e); r.armL.sh.rotation.set(-0.6 * (1 - e), 0, -0.9 * e);
-      r.armR.el.rotation.x = r.armL.el.rotation.x = -0.3; return;
-    }
-    r.hips.rotation.set(0, 0, 0);
-    const breathe = Math.sin(idleT * 1.7) * (1 - curMove);
-    r.hips.position.y = 0.95 - 0.36 * curCrouch - 0.22 * landT + Math.abs(c) * 0.035 * amp * 1.2 + breathe * 0.004;
-    const crouchTh = 1.0 * curCrouch + 0.55 * landT, crouchKn = 1.9 * curCrouch + 0.9 * landT;
-    const swingR = -s * amp, swingL = s * amp;
-    r.legR.th.rotation.x = swingR - crouchTh; r.legL.th.rotation.x = swingL - crouchTh;
-    r.legR.kn.rotation.x = Math.max(0, c * (swingR > 0 ? 1.2 : 0.2)) * amp + crouchKn;
-    r.legL.kn.rotation.x = Math.max(0, -c * (swingL > 0 ? 1.2 : 0.2)) * amp + crouchKn;
-    if (!F.onGround) { r.legR.th.rotation.x = -0.55; r.legL.th.rotation.x = 0.35; r.legR.kn.rotation.x = 0.9; r.legL.kn.rotation.x = 0.45; }
-    r.legR.th.rotation.z = r.legL.th.rotation.z = 0;
-    /* torse : visée + torsion (jambes orientées vers le déplacement), balancement, recul, choc */
-    const lean = 0.14 * curSprint + 0.08 * curAim;
-    r.torso.rotation.x = -pitch * 0.55 + lean + recoil * 0.06 + flinchT * 0.3 + breathe * 0.01 + 0.06 * landT;
-    r.torso.rotation.y = clamp(bodyYaw - Cam.yaw, -1.2, 1.2) + s * 0.05 * amp;
-    r.torso.rotation.z = flinchT * 0.12 + Math.sin(idleT * 0.9) * 0.008 * (1 - curMove);
-    r.neck.rotation.x = -pitch * 0.35 + flinchT * 0.2;
-    r.neck.rotation.y = Math.sin(idleT * 0.45) * 0.1 * (1 - curMove) * (1 - curAim);       // regard qui balaye à l'arrêt
-    /* arme & bras */
-    r.gun.position.set(0.1 - 0.05 * curAim, 0.36 + 0.1 * curAim, 0.28 - recoil * 0.08);
-    const low = curSprint * 0.9 * (1 - curAim);
-    const reloading = reloadT > 0, rp = reloading ? 1 - reloadT / reloadMax : 0;
-    const rel = reloading ? Math.sin(Math.min(1, rp) * Math.PI) : 0;
-    const th = throwT > 0 ? throwT / 0.5 : 0, thArc = th > 0 ? Math.sin((1 - th) * Math.PI) : 0;      // lancer de grenade
-    r.armR.sh.rotation.set(-1.25 + low * 0.6 + curAim * 0.12 - recoil * 0.07 + (th > 0 ? (th > 0.5 ? -(1 - th) * 3.2 : 1.6 * (0.5 - th) * 2 - 1.6) : 0), -0.08, -0.05);
-    r.armR.el.rotation.x = -0.75 + low * 0.2 - (th > 0 ? thArc * 0.8 : 0);
-    r.armL.sh.rotation.set(-1.15 + low * 0.5 + rel * 0.95 + Math.sin(idleT * 1.3) * 0.01, 0.38 - rel * 0.55, 0.15);
-    r.armL.el.rotation.x = -0.65 - rel * 0.5;
-    if (sprint) { r.armR.sh.rotation.x += s * 0.12; r.armL.sh.rotation.x -= s * 0.12; }
-    r.gun.rotation.x = -low * 0.25 + rel * 0.2 - (isAT(I.currentWeapon) ? 0.05 : 0);
-    r.gun.rotation.z = Math.sin(idleT * 1.1) * 0.01 * (1 - curAim);
-    /* chargeur : sort, tombe, est remplacé */
-    if (reloading && !isAT(I.currentWeapon)) {
-      r.mag.visible = !(rp > 0.22 && rp < 0.55); r.mag.position.y = rp < 0.3 ? -0.1 - (rp - 0.15) * 1.2 : -0.1; r.mag.position.x = rp > 0.55 ? 0 : 0;
-    } else if (!isAT(I.currentWeapon)) { r.mag.visible = true; r.mag.position.y = -0.1; }
-    r.muzzle.material.opacity = Math.max(0, r.muzzle.material.opacity - dt * 24);
-    r.muzzle.scale.setScalar(0.7 + Math.random() * 0.6);
-    if (flashSprite) flashSprite.material.opacity = Math.max(0, flashSprite.material.opacity - dt * 22);
+    S.speed = moving ? curSpeed : 0; S.moving = moving; S.sprint = sprint; S.crouch = !!I.crouching; S.aim = F.ads; S.air = !F.onGround;
+    S.pitch = Cam.pitch; S.twist = clamp(bodyYaw - Cam.yaw, -1.2, 1.2); S.back = backward; S.strafe = mvS;
+    S.recoil = recoil; S.land = landT; S.flinch = flinchT; S.hold = moving && !F.ads;
+    S.reload = reloadT > 0 ? 1 - reloadT / reloadMax : -1; S.throwT = throwT > 0 ? 1 - throwT / 0.5 : -1;
+    S.dead = I.dead ? deadT : -1; S.deathStyle = deathStyle;
+    InfantryBody.pose(r, S, dt);
     recoil = Math.max(0, recoil - dt * 9);
+    if (flashSprite) flashSprite.material.opacity = Math.max(0, flashSprite.material.opacity - dt * 22);
   }
 
   /* ==========================================================================
@@ -324,6 +227,7 @@ const InfantryFoot = (function () {
   function impactEffects(tp, hit) {
     try {
       if (hit.kind === "tank") { FX.impact(tp.x, tp.y, tp.z, "blocked"); }
+      else if (hit.kind === "soldier") { FX.impact(tp.x, tp.y, tp.z, "dust"); }
       else if (hit.kind === "ground") { FX.groundHit(tp.x, tp.y + 0.05, tp.z, false); }
       else { FX.impact(tp.x, tp.y, tp.z, "dust"); FX.impact(tp.x, tp.y, tp.z, "ricochet"); }
     } catch (e) { }
@@ -360,6 +264,10 @@ const InfantryFoot = (function () {
     for (let t = 1.2; t < maxD; t += t < 50 ? 0.5 : 1.5) {
       const s = solidScene(O.x + dir.x * t, O.y + dir.y * t, O.z + dir.z * t);
       if (s) { hitT = t; hit = s; break; }
+    }
+    if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) {                 // fantassins IA : le tir peut les toucher avant le décor
+      const sh = BotInfantry.rayHit(O.x, O.y, O.z, dir.x, dir.y, dir.z, hitT, tank() ? tank().teamId : "A");
+      if (sh) { hitT = sh.t; hit = { kind: "soldier" }; BotInfantry.hurt(sh.s, (d.damage || 30) * (sh.head ? 2.2 : 1) * (0.85 + Math.random() * 0.3), "player"); hitMarkT = 0.25; }
     }
     const tp = new THREE.Vector3(O.x + dir.x * hitT, O.y + dir.y * hitT, O.z + dir.z * hitT);
     addBullet(m, tp, hit, tp);
@@ -473,6 +381,7 @@ const InfantryFoot = (function () {
         try { FX.explosion(p.x, p.y + 0.2, p.z, 0.55); playExplosionSound(p.x * M2PX, p.z * M2PX); } catch (e) { }
         Cam.shake && Cam.shake(Math.max(0, 0.5 - Math.hypot(p.x - F.x, p.z - F.z) * 0.03));
         const d = Math.hypot(p.x - F.x, p.z - F.z, p.y - (F.y + 1));
+        if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) BotInfantry.blast(p.x, p.y, p.z, 7, 130, tank() ? tank().teamId : "A", "player");
         if (d < 7 && !Infantry.dead) F.damage(Math.round(120 * (1 - d / 7)), p.x, p.z);
         World.S.scene.remove(g.m); grenades.splice(i, 1);
       }
@@ -491,7 +400,7 @@ const InfantryFoot = (function () {
   };
   F.die = function () {
     const I = Infantry; if (I.dead) return;
-    I.dead = true; deadT = 0; reloadT = 0; F.ads = false; HUD.toast("ÉLIMINÉ");
+    I.dead = true; deadT = 0; reloadT = 0; deathStyle = Math.floor(Math.random() * 3); F.ads = false; HUD.toast("ÉLIMINÉ");
     if (hud.dead) hud.dead.classList.add("on");
   };
   function respawn() {
@@ -692,6 +601,7 @@ const InfantryFoot = (function () {
       if (blocked(nx, Math.max(F.y, gy) + 0.05, nz, h)) return false;
       F.x = nx; F.z = nz; return true;
     };
+    curSpeed = spd;
     if (dx || dz) { if (!tryMove(F.x + dx, F.z + dz)) { if (!tryMove(F.x + dx, F.z)) tryMove(F.x, F.z + dz); } }
     F.x = clamp(F.x, 1, MAP_WIDTH * PX - 1); F.z = clamp(F.z, 1, MAP_HEIGHT * PX - 1);
     /* orientation du corps : les jambes suivent le déplacement, le torse suit la visée */

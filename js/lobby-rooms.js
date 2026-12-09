@@ -7,11 +7,6 @@
    • Choix de l'équipe : libre / automatique / placée par l'hôte.
    Protocole : voir server.js (WebSocket, messages hello / create / join / cfg / team / ready / kick / start…).
    ========================================================================== */
-// Bouton pour débloquer l'identité réseau en cas de message "déjà connecté"
-window.resetCid = function () {
-  localStorage.removeItem("MpCid");
-  location.reload();
-};
 const Salons = (function () {
   const E = escHTML, S = { root: null, ws: null, ok: false, rooms: [], online: [], room: null, you: null, chat: [], pollT: null, retryT: null, err: null, launching: false, tankSent: null };
   const TM = { free: "Libre : chacun choisit", auto: "Automatique : équilibrée", host: "Placées par l'hôte" };
@@ -71,7 +66,7 @@ const Salons = (function () {
       case "theme": return `<select class="inp" data-sel="theme"><option value="random" ${v === "random" ? "selected" : ""}>Aléatoire</option>${MAP_THEMES.map(t => `<option value="${t}" ${v === t ? "selected" : ""}>${E(themeName(t))}</option>`).join("")}</select>`;
       case "weather": return `<select class="inp" data-sel="weather">${WEATHER_OPTS.map(([x, l]) => `<option value="${x}" ${v === x ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       case "tod": return `<select class="inp" data-sel="tod">${TOD_OPTS.map(([x, l]) => `<option value="${x}" ${v === x ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-      case "botsA": return stp(0, 8); case "botsB": return stp(0, 8); case "maxPlayers": return stp(2, 12);
+      case "botsA": return stp(0, 16); case "botsB": return stp(0, 16); case "maxPlayers": return stp(2, 12);
       case "difficulty": return seg([["debutant", "Débutant"], ["facile", "Facile"], ["moyen", "Moyen"], ["difficile", "Difficile"], ["expert", "Expert"], ["maitre", "Maître"]]);
       case "scoreToWin": return seg([[5, "5"], [10, "10"], [15, "15"], [20, "20"], [30, "30"]]);
       case "teamMode": return seg([["free", "Libre"], ["auto", "Auto"], ["host", "Hôte"]]);
@@ -140,9 +135,10 @@ const Salons = (function () {
     const notReady = r.members.filter(m => !m.host && !m.ready && m.online).length;
     const playing = r.state === "playing";
     let cta;
-    if (playing) cta = `<button class="btn primary big" data-sa="enter">Rejoindre la partie en cours</button>${host ? `<button class="btn" data-sa="reset">Rouvrir le salon</button><button class="btn" style="margin-left:8px" onclick="resetCid()">Nouvelle identité</button>` : ""}`;
-    else if (host) cta = `<button class="btn primary big" data-sa="start">Lancer la partie</button><span class="muted">${notReady ? notReady + " joueur" + (notReady > 1 ? "s" : "") + " pas prêt" + (notReady > 1 ? "s" : "") : "Tout le monde est prêt"} · ${r.members.length} joueur${r.members.length > 1 ? "s" : ""}</span><button class="btn" style="margin-left:8px" onclick="resetCid()">Nouvelle identité</button>`;
-    else cta = `<button class="btn ${mm && mm.ready ? "" : "primary"} big" data-sa="ready">${mm && mm.ready ? "Annuler « prêt »" : "Je suis prêt"}</button><span class="muted">En attente du lancement par ${E(hostM ? hostM.name : "l'hôte")}</span><button class="btn" style="margin-left:8px" onclick="resetCid()">Nouvelle identité</button>`;    const ctrl = host
+    if (playing) cta = `<button class="btn primary big" data-sa="enter">Rejoindre la partie en cours</button>${host ? `<button class="btn" data-sa="reset">Rouvrir le salon</button>` : ""}`;
+    else if (host) cta = `<button class="btn primary big" data-sa="start">Lancer la partie</button><span class="muted">${notReady ? notReady + " joueur" + (notReady > 1 ? "s" : "") + " pas prêt" + (notReady > 1 ? "s" : "") : "Tout le monde est prêt"} · ${r.members.length} joueur${r.members.length > 1 ? "s" : ""}</span>`;
+    else cta = `<button class="btn ${mm && mm.ready ? "" : "primary"} big" data-sa="ready">${mm && mm.ready ? "Annuler « prêt »" : "Je suis prêt"}</button><span class="muted">En attente du lancement par ${E(hostM ? hostM.name : "l'hôte")}</span>`;
+    const ctrl = host
       ? `<div class="sl-who host">Vous êtes <b>l'hôte</b> : vous réglez la carte, les bots, le score, la difficulté, les équipes, vous expulsez et lancez la partie.</div>`
       : `<div class="sl-who">Les options sont réglées par l'hôte <b>👑 ${E(hostM ? hostM.name : "?")}</b> (🔒). Vous gérez <b>votre char</b>, <b>votre équipe</b>${r.cfg.teamMode === "free" ? "" : " <i>(verrouillée par l'hôte)</i>"}, « prêt » et le chat.</div>`;
     return `<div class="sl-banner"><div><div class="sl-title">${r.locked ? "🔒 " : ""}${E(r.name)} <span class="tag ${playing ? "amber" : ""}">${playing ? "Partie en cours" : "En préparation"}</span></div>${ctrl}${S.err ? `<div class="note" style="margin-top:8px;border-color:var(--warn,#ff8a3d)">${E(S.err)}</div>` : ""}</div>
