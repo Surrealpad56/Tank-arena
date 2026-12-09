@@ -53,7 +53,7 @@ const FX = (function () {
       ]),
       vertexShader: `attribute vec4 aColor; attribute float aSize; attribute float aSeed; uniform float uScale; varying vec4 vC; varying float vSeed;
         #include <fog_pars_vertex>
-        void main(){ vC = aColor; vSeed = aSeed; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(aSize * uScale / max(0.1,-mv.z), 0.0, 480.0); gl_Position = projectionMatrix * mv;
+        void main(){ vC = aColor; vSeed = aSeed; vec4 mvPosition = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(aSize * uScale / max(0.1,-mvPosition.z), 0.0, 480.0); gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
       fragmentShader: `uniform sampler2D uTex; varying vec4 vC; varying float vSeed;
