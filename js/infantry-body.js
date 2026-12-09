@@ -127,9 +127,11 @@ const InfantryBody = (function () {
       bx(0.13, 0.02, 0.3, 0, -0.095, 0.06, 0x0e0b09)]);
     /* armes */
     const metal = 0x2a2a28, wood = 0x6a4a2c, dark = 0x1c1c1a;
-    g.rifle = merge([bx(0.045, 0.1, 0.3, 0, -0.01, -0.22, wood, { rx: 0.08 }), bx(0.05, 0.075, 0.34, 0, 0.0, 0.08, dark), bx(0.045, 0.05, 0.3, 0, -0.025, 0.36, wood),
+    const RIFLE = [bx(0.045, 0.1, 0.3, 0, -0.01, -0.22, wood, { rx: 0.08 }), bx(0.05, 0.075, 0.34, 0, 0.0, 0.08, dark), bx(0.045, 0.05, 0.3, 0, -0.025, 0.36, wood),
       cy(0.011, 0.5, 0.011, 0, 0.012, 0.52, metal, { rx: Math.PI / 2 }), bx(0.012, 0.03, 0.012, 0, 0.04, 0.72, metal), bx(0.018, 0.025, 0.04, 0, 0.045, -0.02, metal),
-      bx(0.03, 0.1, 0.045, 0, -0.08, 0.06, dark, { rx: 0.1 }), bx(0.01, 0.03, 0.05, 0.03, 0.02, 0.02, metal)]);
+      bx(0.03, 0.1, 0.045, 0, -0.08, 0.06, dark, { rx: 0.1 }), bx(0.01, 0.03, 0.05, 0.03, 0.02, 0.02, metal)];
+    g.rifle = merge(RIFLE);
+    g.sniper = merge(RIFLE.concat([cy(0.026, 0.3, 0.026, 0, 0.085, 0.14, 0x1b1b1a, { rx: Math.PI / 2 }), cy(0.034, 0.05, 0.034, 0, 0.085, 0.3, 0x111110, { rx: Math.PI / 2 }), cy(0.034, 0.06, 0.034, 0, 0.085, -0.02, 0x111110, { rx: Math.PI / 2 }), bx(0.02, 0.035, 0.02, 0, 0.055, 0.08, metal), bx(0.02, 0.035, 0.02, 0, 0.055, 0.2, metal)]));
     g.smg = merge([bx(0.05, 0.1, 0.22, 0, -0.01, -0.17, wood, { rx: 0.08 }), bx(0.06, 0.08, 0.34, 0, 0.0, 0.08, metal), cy(0.02, 0.2, 0.02, 0, 0.0, 0.34, metal, { rx: Math.PI / 2 }),
       cy(0.03, 0.2, 0.03, 0, 0.0, 0.34, 0x3a3a38, { rx: Math.PI / 2 }), bx(0.025, 0.2, 0.06, 0, -0.13, 0.07, dark), bx(0.03, 0.1, 0.045, 0, -0.07, -0.03, wood, { rx: 0.2 }), bx(0.01, 0.03, 0.01, 0, 0.05, 0.44, metal)]);
     g.lmg = merge([bx(0.055, 0.11, 0.26, 0, -0.01, -0.2, wood, { rx: 0.08 }), bx(0.07, 0.09, 0.42, 0, 0.0, 0.1, dark), cy(0.03, 0.55, 0.03, 0, 0.01, 0.52, 0x3a3a38, { rx: Math.PI / 2 }),
@@ -179,7 +181,7 @@ const InfantryBody = (function () {
     r.legR = leg(1); r.legL = leg(-1);
     /* armes (une seule visible à la fois) */
     r.gun = new THREE.Group(); r.torso.add(r.gun);
-    r.guns = { rifle: mesh(g.rifle, M.body), smg: mesh(g.smg, M.body), lmg: mesh(g.lmg, M.body), at: mesh(g.tube, M.body) };
+    r.guns = { rifle: mesh(g.rifle, M.body), sniper: mesh(g.sniper, M.body), smg: mesh(g.smg, M.body), lmg: mesh(g.lmg, M.body), at: mesh(g.tube, M.body) };
     for (const k in r.guns) r.gun.add(r.guns[k]);
     r.mag = mesh(g.mag, M.body); r.mag.position.set(0, -0.02, 0.08); r.gun.add(r.mag);
     r.muzzleAnchor = new THREE.Object3D(); r.gun.add(r.muzzleAnchor);
@@ -187,7 +189,7 @@ const InfantryBody = (function () {
     r.muzzle.rotation.x = Math.PI / 2; r.gun.add(r.muzzle);
     r.barrel = r.guns.rifle; r.tube = r.guns.at;                   // compat. avec l'ancien rig
     r.cat = null; B.setWeapon(r, "rifle");
-    r.s = { crouch: 0, aim: 0, sprint: 0, move: 0, phase: Math.random() * 6, idle: Math.random() * 20, land: 0, flinch: 0, recoil: 0, rel: 0, thr: 0, dead: 0, lean: 0, strafe: 0 };
+    r.s = { crouch: 0, aim: 0, sprint: 0, move: 0, phase: Math.random() * 6, idle: Math.random() * 20, land: 0, flinch: 0, prone: 0, recoil: 0, rel: 0, thr: 0, dead: 0, lean: 0, strafe: 0 };
     r.root.traverse(o => { o.frustumCulled = false; });
     return r;
   };
@@ -195,10 +197,11 @@ const InfantryBody = (function () {
     rifle: { g: "rifle", muz: 0.78, right: [0, -0.04, -0.08], left: [0, -0.025, 0.36], mag: true, pos: [0.1, 0.36, 0.2] },
     smg: { g: "smg", muz: 0.46, right: [0, -0.08, -0.05], left: [0, -0.1, 0.2], mag: true, pos: [0.1, 0.36, 0.2] },
     lmg: { g: "lmg", muz: 0.82, right: [0, -0.07, -0.03], left: [0, -0.04, 0.34], mag: true, pos: [0.1, 0.34, 0.3] },
+    sniper: { g: "sniper", muz: 0.78, right: [0, -0.04, -0.08], left: [0, -0.025, 0.36], mag: false, pos: [0.1, 0.36, 0.2] },
     at: { g: "at", muz: 0.85, right: [0, -0.08, 0.15], left: [0, 0.0, 0.4], mag: false, pos: [0.13, 0.4, 0.18] }
   };
   B.setWeapon = function (r, cat) {
-    const k = cat === "smg" ? "smg" : cat === "lmg" ? "lmg" : cat === "at" ? "at" : "rifle";
+    const k = cat === "smg" ? "smg" : cat === "lmg" ? "lmg" : cat === "at" ? "at" : cat === "sniper" ? "sniper" : "rifle";
     if (r.cat === k) return; r.cat = k; r.gs = GUNSET[k];
     for (const n in r.guns) r.guns[n].visible = (n === r.gs.g);
     r.mag.visible = r.gs.mag; r.muzzleAnchor.position.set(0, 0.02, r.gs.muz); r.muzzle.position.set(0, 0.02, r.gs.muz + 0.12);
@@ -264,13 +267,15 @@ const InfantryBody = (function () {
     const sp = S.speed || 0;
     c.phase += dt * (4.4 + sp * 0.66) * (S.moving && !S.air ? 1 : 0) * (S.back ? -1 : 1);
     const p = c.phase, sn = Math.sin(p), cs = Math.cos(p);
-    const run = c.sprint, crouch = c.crouch, mv = c.move, aim = c.aim;
+    c.prone += ((S.prone ? 1 : 0) - c.prone) * Math.min(1, dt * 6); const pr = c.prone;
+    const run = c.sprint * (1 - pr), crouch = c.crouch * (1 - pr), mv = c.move, aim = c.aim;
     const breathe = Math.sin(c.idle * 1.7) * (1 - mv);
-    const amp = (0.5 + 0.38 * run) * mv * (1 - crouch * 0.35);
+    const amp = (0.5 + 0.38 * run) * mv * (1 - crouch * 0.35) * (1 - pr);
     /* bassin : abaissement à chaque pas, balancement latéral, rotation */
     const bob = Math.abs(sn) * 0.045 * amp * (1 + run * 0.7);
     r.hips.position.set(Math.sin(p) * 0.012 * mv, 0.95 - 0.37 * crouch - 0.2 * c.land - 0.025 * mv - bob + breathe * 0.004, 0);
     r.hips.rotation.set(0, -sn * 0.12 * amp, Math.sin(p) * 0.04 * amp);
+    if (pr > 0.001) { r.hips.position.y += (0.2 + Math.abs(sn) * 0.01 * mv - r.hips.position.y) * pr; r.hips.position.z = -0.38 * pr; r.hips.rotation.x = 1.5 * pr; r.hips.rotation.y = sn * 0.06 * mv * pr; }
     /* jambes */
     for (const L of [r.legR, r.legL]) {
       const ph = p + (L.side > 0 ? 0 : Math.PI), s1 = Math.sin(ph), c1 = Math.cos(ph);
@@ -281,20 +286,27 @@ const InfantryBody = (function () {
       if (S.air) { th = L.side > 0 ? -0.5 : 0.3; kn = L.side > 0 ? 0.9 : 0.5; an = 0.2; }
       L.th.rotation.set(th, 0, L.side * (0.015 + Math.abs(c.strafe) * 0.06 + crouch * 0.07));
       L.kn.rotation.x = kn; L.an.rotation.x = an;
+      if (pr > 0.001) {                                           // allongé : jambes traînant derrière, ramper en alternance
+        L.th.rotation.x += (0.12 + s1 * 0.4 * mv - L.th.rotation.x) * pr; L.th.rotation.z = L.side * 0.12 * pr;
+        L.kn.rotation.x += (0.25 + Math.max(0, c1) * 0.55 * mv - L.kn.rotation.x) * pr; L.an.rotation.x += (0 - L.an.rotation.x) * pr;
+      }
     }
     /* torse : visée, torsion jambes/buste, balancement des épaules (contre le bassin), souffle, recul, choc */
     const pitch = S.pitch || 0, lean = 0.1 * run + 0.06 * aim;
     r.torso.rotation.set(-pitch * 0.5 + lean + c.recoil * 0.05 + c.flinch * 0.32 + breathe * 0.012 + 0.06 * c.land + crouch * 0.12,
       Math.max(-1.2, Math.min(1.2, S.twist || 0)) + sn * 0.1 * amp, c.flinch * 0.14 + Math.sin(c.idle * 0.9) * 0.008 * (1 - mv) + c.strafe * 0.05 + sn * 0.025 * amp);
+    if (pr > 0.001) r.torso.rotation.x += (-0.55 - pitch * 0.25 - r.torso.rotation.x) * pr;
     r.chest.scale.set(1 + breathe * 0.012, 1 + breathe * 0.01, 1 + breathe * 0.02);
     r.neck.rotation.set(-pitch * 0.4 + c.flinch * 0.2 - r.torso.rotation.x * 0.35, Math.sin(c.idle * 0.45) * 0.12 * (1 - mv) * (1 - aim) - r.torso.rotation.y * 0.3, 0);
     r.head.rotation.x = Math.sin(p * 2) * 0.02 * amp;
+    if (pr > 0.001) r.neck.rotation.x += (-0.7 - r.neck.rotation.x) * pr;
     /* arme : tenue à deux mains ; abaissée en course ; épaulée en visée */
     const gs = r.gs, g = r.gun, low = Math.max(run * 0.9, (S.hold ? 0.45 : 0) * (1 - aim)) * (1 - aim);
     const at = r.cat === "at";
     g.position.set(gs.pos[0] - 0.05 * aim, gs.pos[1] + 0.09 * aim - low * 0.1, gs.pos[2] - c.recoil * 0.07 - low * 0.02 + (at ? 0 : 0));
     g.position.x += Math.sin(p) * 0.01 * amp; g.position.y += Math.abs(cs) * 0.012 * amp * (1 - aim);
     g.rotation.set(-low * 0.35 - c.recoil * 0.05 - (at ? 0.04 : 0), -low * 0.25 + (1 - aim) * 0.04 * -1, Math.sin(c.idle * 1.1) * 0.01 * (1 - aim) + Math.sin(p) * 0.03 * amp * (1 - aim));
+    g.rotation.x -= 0.95 * pr;
     const rel = S.reload >= 0 ? S.reload : -1, relK = rel >= 0 ? Math.sin(Math.min(1, rel) * Math.PI) : 0;
     const thr = S.throwT >= 0 ? S.throwT : -1;
     /* main droite : poignée (ou lancer de grenade) */

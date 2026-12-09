@@ -76,7 +76,7 @@ const BotInfantry = (function () {
   }
 
   /* ───── Création / réapparition ───── */
-  const CLASS_MIX = [["rifleman", 0.5], ["assault", 0.2], ["support", 0.12], ["antitank", 0.12], ["engineer", 0.06]];
+  const CLASS_MIX = [["rifleman", 0.46], ["assault", 0.18], ["support", 0.11], ["antitank", 0.1], ["sniper", 0.09], ["engineer", 0.06]];
   function pickClass() { let r = rnd(), a = 0; for (const [k, w] of CLASS_MIX) { a += w; if (r < a) return k; } return "rifleman"; }
   function nationFor(team) { return mixTeams[team] || "ger"; }
   function weaponFor(cls, nat) {
@@ -97,11 +97,11 @@ const BotInfantry = (function () {
   function makeSoldier(team, idx, n) {
     const nat = nationFor(team), cls = pickClass(), w = weaponFor(cls, nat), cat = (w.category || "rifle");
     const rig = InfantryBody.build(nat, { skin: (rnd() * 4) | 0 });
-    InfantryBody.setWeapon(rig, cat === "at" || cls === "antitank" && cat === "at" ? "at" : cat === "smg" ? "smg" : cat === "lmg" ? "lmg" : "rifle");
+    InfantryBody.setWeapon(rig, cat === "at" ? "at" : cat === "smg" ? "smg" : cat === "lmg" ? "lmg" : cat === "sniper" ? "sniper" : "rifle");
     scene.add(rig.root);
     const s = { id: nextId++, team, nat, cls, w, cat: rig.cat, at: rig.cat === "at", hp: HP, state: "alive", deadT: 0, rig, idx, n,
-      x: 0, z: 0, y: 0, yaw: 0, bodyYaw: 0, speed: 0, crouch: false, moving: false, cool: rnd(), burst: 0, mag: w.ammo || 30, reloadT: 0, reloadMax: 2.6,
-      tgt: null, aiT: rnd() * 0.2, detour: 0, detourDir: 1, fireT: 0, flinch: 0, recoil: 0, lateral: (rnd() - 0.5) * 2, run: rnd() < 0.3, S: { speed: 0, moving: false, sprint: false, crouch: false, aim: false, air: false, pitch: 0, twist: 0, back: false, strafe: 0, recoil: 0, reload: -1, throwT: -1, land: 0, flinch: 0, dead: -1, deathStyle: 0, hold: false },
+      x: 0, z: 0, y: 0, yaw: 0, bodyYaw: 0, speed: 0, crouch: false, prone: false, moving: false, cool: rnd(), burst: 0, mag: w.ammo || 30, reloadT: 0, reloadMax: 2.6,
+      tgt: null, aiT: rnd() * 0.2, detour: 0, detourDir: 1, fireT: 0, flinch: 0, recoil: 0, lateral: (rnd() - 0.5) * 2, run: rnd() < 0.3, S: { prone: false, speed: 0, moving: false, sprint: false, crouch: false, aim: false, air: false, pitch: 0, twist: 0, back: false, strafe: 0, recoil: 0, reload: -1, throwT: -1, land: 0, flinch: 0, dead: -1, deathStyle: 0, hold: false },
       deathStyle: 0, lod: 0, skip: 0, accDt: 0, respawnIn: 0, rocketT: 3 + rnd() * 5, rockets: 4, phaseAim: 0, strafeT: 0, strafeDir: 0 };
     place(s); B.list.push(s); return s;
   }
@@ -180,7 +180,7 @@ const BotInfantry = (function () {
       const cx = s.x - ox, cz = s.z - oz; if (cx * cx + cz * cz > (maxD + 2) * (maxD + 2)) continue;
       const along = cx * ux + cz * uz; if (along < 0) continue;
       const t = along / hl; if (t >= bt) continue;
-      const hd = Math.abs(cx * uz - cz * ux), py = oy + dy * t, h = s.crouch ? 1.25 : 1.78;
+      const hd = Math.abs(cx * uz - cz * ux), py = oy + dy * t, h = s.prone ? 0.5 : s.crouch ? 1.25 : 1.78;
       if (hd < RAD + 0.08 && py > s.y - 0.05 && py < s.y + h + 0.08) { bt = t; best = { s, t, head: py > s.y + h - 0.3 }; }
     }
     return best;
@@ -205,7 +205,7 @@ const BotInfantry = (function () {
     }
     return true;
   }
-  function rangeOf(s) { return s.at ? 130 : s.cat === "smg" ? 55 : s.cat === "lmg" ? 110 : 90; }
+  function rangeOf(s) { return s.at ? 130 : s.cat === "sniper" ? 260 : s.cat === "smg" ? 55 : s.cat === "lmg" ? 110 : 90; }
   function pickTarget(s) {
     const R = rangeOf(s) * 1.5, ex = s.x, ez = s.z, ey = s.y + 1.5;
     let best = null, bd = R;
@@ -218,7 +218,7 @@ const BotInfantry = (function () {
     const cx = (s.x / CELL) | 0, cz = (s.z / CELL) | 0, r = Math.ceil(R / CELL);
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
       const a = grid.get((cx + i) * 4096 + (cz + j)); if (!a) continue;
-      for (const o of a) if (o.team !== s.team) consider("soldier", o, o.x, o.y + (o.crouch ? 0.9 : 1.3), o.z, s.at ? 2.5 : 1);
+      for (const o of a) if (o.team !== s.team) consider("soldier", o, o.x, o.y + (o.prone ? 0.35 : o.crouch ? 0.9 : 1.3), o.z, s.at ? 2.5 : 1);
     }
     /* chars ennemis */
     if (s.at) for (const t of tanksCache) {
@@ -226,7 +226,7 @@ const BotInfantry = (function () {
       consider("tank", t, p.x, p.y + 1.3, p.z, s.at ? 0.5 : 4);                 // les armes légères ne visent un char qu'en dernier recours
     }
     /* joueur à pied */
-    if (typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot() && !Infantry.dead && s.team !== teamId) { const w = InfantryFoot.worldPos(); consider("player", null, w.x, w.y + 1.2, w.z, 0.9); }
+    if (typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot() && !Infantry.dead && s.team !== teamId) { const w = InfantryFoot.worldPos(); consider("player", null, w.x, w.y + (InfantryFoot.prone ? 0.35 : 1.2), w.z, 0.9); }
     return best;
   }
   function objective(s) {
@@ -244,10 +244,11 @@ const BotInfantry = (function () {
     if (s.tgt) {
       const d = s.tgt.d;
       s.engage = d < R;
-      s.crouch = s.engage && d > 40 && s.strafeT <= 0 && (s.id % 3 !== 0);
+      s.prone = s.engage && s.cat === "sniper" && d > 60;
+      s.crouch = !s.prone && s.engage && d > 40 && s.strafeT <= 0 && (s.id % 3 !== 0);
       if (s.engage && rnd() < 0.3) { s.strafeT = 0.6 + rnd(); s.strafeDir = rnd() < 0.5 ? -1 : 1; }
-    } else { s.engage = false; s.crouch = false; }
-    s.run = !s.tgt || (s.tgt.d > R * 1.4);
+    } else { s.engage = false; s.crouch = false; s.prone = false; }
+    s.run = !s.tgt || (s.tgt.d > R * 1.4); if (s.prone) s.run = false;
   }
 
   function step(s, dt, now) {
@@ -268,7 +269,7 @@ const BotInfantry = (function () {
     const t = s.tgt;
     if (t) { face = Math.atan2(t.z - s.z, t.x - s.x); }
     if (t && s.engage) {
-      speed = s.strafeT > 0 ? CROUCH_SPD * 0.9 : 0; gx = s.x + Math.cos(face + s.strafeDir * Math.PI / 2); gz = s.z + Math.sin(face + s.strafeDir * Math.PI / 2);
+      speed = s.prone ? 0 : s.strafeT > 0 ? CROUCH_SPD * 0.9 : 0; gx = s.x + Math.cos(face + s.strafeDir * Math.PI / 2); gz = s.z + Math.sin(face + s.strafeDir * Math.PI / 2);
       if (t.d < 18 && !s.at) { speed = CROUCH_SPD; gx = s.x - Math.cos(face); gz = s.z - Math.sin(face); }        // trop près : recule
     } else {
       const o = t ? { x: t.x, z: t.z } : objective(s); gx = o.x; gz = o.z; face = Math.atan2(gz - s.z, gx - s.x);
@@ -300,7 +301,7 @@ const BotInfantry = (function () {
     /* tir */
     if (t && s.engage) fireLogic(s, t, dt);
     /* animation */
-    S.speed = s.speed; S.moving = s.moving; S.sprint = s.moving && s.run && !s.engage; S.crouch = s.crouch; S.aim = !!(t && s.engage && !S.sprint);
+    S.prone = s.prone; S.speed = s.speed; S.moving = s.moving; S.sprint = s.moving && s.run && !s.engage; S.crouch = s.crouch && !s.prone; S.aim = !!(t && s.engage && !S.sprint);
     S.pitch = t ? Math.atan2(t.y - (s.y + 1.4), t.d || 20) : 0; S.twist = clampN(wrapA(s.yaw - s.bodyYaw), -1.2, 1.2); S.back = false; S.strafe = s.strafeT > 0 ? s.strafeDir : 0;
     S.recoil = s.recoil; S.flinch = s.flinch; S.hold = s.moving && !S.aim; S.dead = -1;
     S.reload = s.reloadT > 0 ? 1 - s.reloadT / s.reloadMax : -1;
@@ -334,7 +335,7 @@ const BotInfantry = (function () {
     if (--s.burst <= 0) { s.burst = burstLen; s.fireT = (s.cat === "rifle" ? 0.4 : 0.8) + rnd() * 1.1; }
     if (s.mag <= 0) { s.reloadT = s.reloadMax = 2.4 + rnd() * 0.6; }
     const mz = muzzleWorld(s, _mz);
-    const pHit = clampN((0.62 - d * 0.0042) * mul * (s.crouch ? 1.12 : 1) * (s.moving ? 0.6 : 1) * (t.kind === "player" ? 0.7 : 1), 0.04, 0.8);
+    const pHit = s.cat === "sniper" ? clampN((0.92 - d * 0.0009) * mul * (s.prone ? 1.0 : 0.6) * (t.kind === "player" ? 0.8 : 1), 0.1, 0.95) : clampN((0.62 - d * 0.0042) * mul * (s.crouch ? 1.12 : 1) * (s.moving ? 0.6 : 1) * (t.kind === "player" ? 0.7 : 1), 0.04, 0.8);
     const hit = rnd() < pHit, e = hit ? 0 : (0.8 + rnd() * 2.4) * (rnd() < 0.5 ? -1 : 1);
     const tx = t.x + (hit ? 0 : -(t.z - s.z) / (d || 1) * e), tz = t.z + (hit ? 0 : (t.x - s.x) / (d || 1) * e), ty = t.y + (hit ? 0 : (rnd() - 0.8) * 0.8);
     addTracer({ x: mz.x, y: mz.y, z: mz.z }, { x: tx, y: ty, z: tz });

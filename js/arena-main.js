@@ -133,7 +133,10 @@ function frame(now) {
   // vues
   for (const it of items) if (it instanceof Tank) {
     it.syncView(a, fdt);
-    if (it !== localTank) it.view.setVisible(it.teamId === localTank.teamId || (it.spotLevel || 0) >= 1 || it.destroyed);
+    /* Les chars restent toujours visibles à l'œil, à toute distance (le niveau de repérage ne règle plus que les marqueurs HUD) ;
+       leurs matériaux ignorent le brouillard pour ne pas se fondre dans l'horizon. */
+    if (it !== localTank) it.view.setVisible(true);
+    if (!it._fogOff && it.view && it.view.root) { it._fogOff = true; it.view.root.traverse(o => { if (o.isMesh && o.material) for (const m of (Array.isArray(o.material) ? o.material : [o.material])) { m.fog = false; m.needsUpdate = true; } }); }
     if (live) it.fxUpdate(dt);
   }
   Cam.update(dt, S.camera);

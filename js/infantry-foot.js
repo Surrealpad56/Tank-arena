@@ -17,13 +17,14 @@ console.log("[TankArena] chargement : infantry-foot.js");
 const InfantryFoot = (function () {
   "use strict";
   const F = { active: false, ads: false, fps: false, x: 0, y: 0, z: 0, vy: 0, onGround: true };
-  const EYE = 1.62, EYE_CROUCH = 1.1, RADIUS = 0.35, TALL = 1.78;
+  const EYE = 1.62, EYE_CROUCH = 1.1, EYE_PRONE = 0.34, RADIUS = 0.35, TALL = 1.78, PRONE_H = 0.5, PRONE_SPD = 1.15;
   const WALK = 4.0, SPRINT = 7.2, CROUCH = 2.0, JUMP = 5.2, GRAV = 19.6;
   const TPS_DIST = 3.2, TPS_SIDE = 0.55, RELOAD_TIME = 2.1, RESPAWN_TIME = 5;
   const wrap = a => { while (a > Math.PI) a -= 6.2831853; while (a < -Math.PI) a += 6.2831853; return a; };
   let cooldown = 0, firePrev = false, tracers = [], flash = null, rig = null, lastCam = null;
   let bobT = 0, hitMarkT = 0, spreadNow = 0, reloadT = 0, reloadMax = RELOAD_TIME, reloadWeapon = null, idleT = 0;
   let deadT = 0, dmgFlash = 0, dmgDir = null, dmgDirT = 0, recoil = 0, fovKick = 0, landT = 0, flinchT = 0, throwT = 0, grenCd = 0;
+  let curProne = 0, breathT = 5, breathHeld = false, swayT = 0, swayX = 0, swayY = 0;
   let curCrouch = 0, curAim = 0, curSprint = 0, curMove = 0, bodyYaw = 0, mvF = 0, mvS = 0, backward = false;
   let bullets = [], rockets = [], smokes = [], casings = [], grenades = [], flashSprite = null, tmpV = null;
   const ammoCaches = [];
@@ -53,6 +54,19 @@ const InfantryFoot = (function () {
   const tankPos = t => t.view.root.position;
   F.isOnFoot = () => !!(Infantry.enabled && !Infantry.inVehicle && F.active);
   F.worldPos = () => ({ x: F.x, y: F.y, z: F.z });
+  F.prone = false;
+  /* s'allonger / se relever (touche Z) */
+  F.toggleProne = function () {
+    if (!F.active || Infantry.inVehicle || Infantry.dead) return;
+    if (!F.prone && !F.onGround) return;
+    if (F.prone && blocked(F.x, F.y + 0.05, F.z, Input.crouch ? 1.2 : TALL)) { HUD.toast("Pas assez de place pour se relever"); return; }
+    F.prone = !F.prone; if (F.prone) Input.sprint = false;
+    HUD.toast(F.prone ? "Allongé" : "Debout");
+  };
+  /* fusil à lunette en visée : vue zoomée à travers la lunette */
+  const isSniper = w => !!(w && w.data && w.data.category === "sniper");
+  const scopedNow = () => F.ads && isSniper(Infantry.currentWeapon) && Cam.dist < 0.5;
+  F.scoped = scopedNow;
   function spawnAmmoCaches() {
     if (ammoCaches.length || typeof World === "undefined" || !World.S || !World.S.scene) return;
     const spots = [[0.18, 0.22], [0.82, 0.78], [0.28, 0.62], [0.72, 0.38], [0.15, 0.5], [0.85, 0.5], [0.5, 0.18], [0.5, 0.82]];
@@ -116,7 +130,7 @@ const InfantryFoot = (function () {
   function applyWeaponLook() {
     if (!rig) return;
     const w = Infantry.currentWeapon, cat = w && w.data && w.data.category;
-    InfantryBody.setWeapon(rig, cat === "at" ? "at" : cat === "lmg" ? "lmg" : cat === "smg" ? "smg" : "rifle");
+    InfantryBody.setWeapon(rig, cat === "at" ? "at" : cat === "lmg" ? "lmg" : cat === "smg" ? "smg" : cat === "sniper" ? "sniper" : "rifle");
   }
 
   /* ───── Animation (chaque image) ───── */
@@ -127,7 +141,7 @@ const InfantryFoot = (function () {
     const moving = !!(I.moving && F.onGround), sprint = !!(I.sprinting && moving);
     curSprint += ((sprint ? 1 : 0) - curSprint) * Math.min(1, dt * 10); curCrouch += ((I.crouching ? 1 : 0) - curCrouch) * Math.min(1, dt * 10); curAim += ((F.ads ? 1 : 0) - curAim) * Math.min(1, dt * 10);
     landT = Math.max(0, landT - dt * 3.2); flinchT = Math.max(0, flinchT - dt * 4); throwT = Math.max(0, throwT - dt);
-    S.speed = moving ? curSpeed : 0; S.moving = moving; S.sprint = sprint; S.crouch = !!I.crouching; S.aim = F.ads; S.air = !F.onGround;
+    S.prone = F.prone; S.speed = moving ? curSpeed : 0; S.moving = moving; S.sprint = sprint; S.crouch = !!I.crouching && !F.prone; S.aim = F.ads; S.air = !F.onGround;
     S.pitch = Cam.pitch; S.twist = clamp(bodyYaw - Cam.yaw, -1.2, 1.2); S.back = backward; S.strafe = mvS;
     S.recoil = recoil; S.land = landT; S.flinch = flinchT; S.hold = moving && !F.ads;
     S.reload = reloadT > 0 ? 1 - reloadT / reloadMax : -1; S.throwT = throwT > 0 ? 1 - throwT / 0.5 : -1;
@@ -150,7 +164,7 @@ const InfantryFoot = (function () {
       if (!blocked(x, y + 0.05, z, TALL)) { F.x = x; F.z = z; F.y = y; placed = true; }
     }
     if (!placed) { F.x = r.x + 5; F.z = r.z; F.y = gH(F.x, F.z); }
-    F.vy = 0; F.onGround = true; F.active = true; F.ads = false; bodyYaw = Cam.yaw; reloadT = 0;
+    F.vy = 0; F.onGround = true; F.active = true; F.ads = false; F.prone = false; curProne = 0; breathT = 5; bodyYaw = Cam.yaw; reloadT = 0;
     /* la tourelle reste braquée là où elle était */
     t.aimTarget = { x: Cam.aim.x, y: Cam.aim.y, z: Cam.aim.z };
     if (t.cmdFire !== undefined) t.cmdFire = false;
@@ -171,7 +185,7 @@ const InfantryFoot = (function () {
     const t = tank(); if (!t || Infantry.inVehicle) return false;
     if (t.destroyed) { HUD.toast("Char détruit"); return false; }
     if (!force && !F.nearTank()) { HUD.toast("Trop loin du char"); return false; }
-    F.active = false; F.ads = false; Infantry.inVehicle = true; Infantry.vehicle = t; reloadT = 0;
+    F.active = false; F.ads = false; F.prone = false; Infantry.inVehicle = true; Infantry.vehicle = t; reloadT = 0;
     if (rig) rig.root.visible = false;
     document.body.classList.remove("onfoot");
     const a = document.getElementById("aim"); if (a) { a.style.opacity = 1; a.classList.remove("possible"); }
@@ -250,7 +264,8 @@ const InfantryFoot = (function () {
     const d = w.data || {}, rof = d.rof || 60;
     w.ammo--; cooldown = 60 / rof; recoil = 1; spreadNow = Math.min(0.05, spreadNow + 0.012);
     const kick = (d.recoil || 1);
-    const spread = (F.ads ? 0.0015 : 0.006) + spreadNow * 0.4 + (Infantry.moving ? 0.01 : 0) - (Infantry.crouching ? 0.003 : 0) + kick * 0.0015;
+    const spread = isSniper(w) && scopedNow() ? 0.0003 + spreadNow * 0.05 + (Infantry.moving ? 0.006 : 0)
+      : (F.ads ? 0.0015 : 0.006) + spreadNow * 0.4 + (Infantry.moving ? 0.01 : 0) - (Infantry.crouching ? 0.003 : 0) - (F.prone ? 0.003 : 0) + kick * (F.prone ? 0.001 : 0.0015);
     const dir = new THREE.Vector3().copy(Cam.dir);
     dir.x += (Math.random() - .5) * spread * 2; dir.y += (Math.random() - .5) * spread * 2; dir.z += (Math.random() - .5) * spread * 2; dir.normalize();
     Cam.pitch = clamp(Cam.pitch + (0.004 + Math.random() * 0.004) * kick, -0.75, 0.62);
@@ -400,7 +415,7 @@ const InfantryFoot = (function () {
   };
   F.die = function () {
     const I = Infantry; if (I.dead) return;
-    I.dead = true; deadT = 0; reloadT = 0; deathStyle = Math.floor(Math.random() * 3); F.ads = false; HUD.toast("ÉLIMINÉ");
+    I.dead = true; deadT = 0; reloadT = 0; deathStyle = Math.floor(Math.random() * 3); F.ads = false; F.prone = false; HUD.toast("ÉLIMINÉ");
     if (hud.dead) hud.dead.classList.add("on");
   };
   function respawn() {
@@ -451,6 +466,11 @@ const InfantryFoot = (function () {
   #fps-hud .dirmark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
   #fps-hud .dirmark::before { content: ""; position: absolute; left: -22px; top: -150px; width: 44px; height: 14px; background: linear-gradient(#ff3a2a, transparent); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
   #fps-hud .scope { position: absolute; inset: 0; opacity: 0; transition: opacity .12s; background: radial-gradient(circle at center, transparent 0, transparent 30%, rgba(0,0,0,.55) 100%); }
+  #fps-hud.scoped .cross { opacity: 0; }
+  #fps-hud.scoped .scope { background: radial-gradient(circle at center, transparent 0, transparent 33vmin, #000 33.7vmin); }
+  #fps-hud.scoped .scope::before, #fps-hud.scoped .scope::after { content: ""; position: absolute; background: #000; }
+  #fps-hud.scoped .scope::before { left: calc(50% - 1px); top: calc(50% - 33vmin); width: 2px; height: 66vmin; -webkit-mask: linear-gradient(#000 0 40%, transparent 40% 60%, #000 60%); mask: linear-gradient(#000 0 40%, transparent 40% 60%, #000 60%); }
+  #fps-hud.scoped .scope::after { top: calc(50% - 1px); left: calc(50% - 33vmin); height: 2px; width: 66vmin; -webkit-mask: linear-gradient(90deg, #000 0 40%, transparent 40% 60%, #000 60%); mask: linear-gradient(90deg, #000 0 40%, transparent 40% 60%, #000 60%); }
   #fps-hud .prompt { position: absolute; left: 50%; top: 64%; transform: translateX(-50%); padding: 6px 14px; background: rgba(10,14,17,.78); border: 1px solid rgba(255,176,0,.6); font: 700 15px var(--font-display, system-ui); letter-spacing: .08em; text-transform: uppercase; opacity: 0; transition: opacity .15s; white-space: nowrap; }
   #fps-hud .prompt b { color: #ffb000; } #fps-hud .prompt.on { opacity: 1; }
   .fps-panel { background: linear-gradient(180deg, rgba(10,14,17,.82), rgba(10,14,17,.62)); border: 1px solid rgba(255,255,255,.14); border-left: 3px solid #ffb000; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
@@ -519,7 +539,7 @@ const InfantryFoot = (function () {
   function updateHUD(dt) {
     if (!hud.root) return;
     const I = Infantry, w = I.currentWeapon;
-    hud.root.classList.toggle("ads", F.ads); hud.root.classList.toggle("hit", hitMarkT > 0);
+    hud.root.classList.toggle("ads", F.ads); hud.root.classList.toggle("scoped", scopedNow()); hud.root.classList.toggle("hit", hitMarkT > 0);
     hud.hitm.classList.toggle("on", hitMarkT > 0.1);
     const sp = 6 + spreadNow * 380 + (I.moving ? 8 : 0) + (F.ads ? -4 : 0) + (I.crouching ? -2 : 0) + (I.sprinting ? 10 : 0);
     hud.cross.style.transform = "scale(" + (sp / 12).toFixed(2) + ")";
@@ -532,7 +552,7 @@ const InfantryFoot = (function () {
     if (dmgDirT > 0 && dmgDir !== null) { dmgDirT -= dt; const rel = dmgDir - Cam.yaw; hud.dir.style.opacity = Math.min(1, dmgDirT).toFixed(2); hud.dir.style.transform = "rotate(" + (rel * 180 / Math.PI + 90).toFixed(0) + "deg)"; } else hud.dir.style.opacity = 0;
     hud.scope.style.opacity = F.ads && Cam.dist < 0.5 ? 1 : 0;
     const cd = classData(); hud.cls.textContent = cd.name || "Fantassin";
-    hud.stance.textContent = I.dead ? "Éliminé" : !F.onGround ? "Saut" : F.ads ? "Visée" : I.crouching ? "Accroupi" : I.sprinting ? "Course" : I.moving ? "Marche" : "Debout";
+    hud.stance.textContent = I.dead ? "Éliminé" : !F.onGround ? "Saut" : F.ads ? (scopedNow() ? (breathHeld ? "Lunette · souffle retenu" : "Lunette") : "Visée") : F.prone ? "Allongé" : I.crouching ? "Accroupi" : I.sprinting ? "Course" : I.moving ? "Marche" : "Debout";
     /* grenades */
     const gk = I.grenades + "/" + (cd.grenades || 0);
     if (gk !== _grenKey) { _grenKey = gk; let h = ""; for (let i = 0; i < Math.max(I.grenades, cd.grenades || 0); i++) h += '<i class="' + (i < I.grenades ? "" : "off") + '"></i>'; hud.gi.innerHTML = h || "—"; }
@@ -582,10 +602,15 @@ const InfantryFoot = (function () {
       if (deadT >= RESPAWN_TIME) respawn(); return;
     }
     const cd = classData();
-    const crouch = !!Input.crouch, sprint = !!Input.sprint && !crouch && I.stamina > 0 && !F.ads;
-    I.crouching = crouch; I.sprinting = sprint;
+    if (F.prone && (Input.crouch || Input.jump)) { Input.jump = false; if (!blocked(F.x, F.y + 0.05, F.z, Input.crouch ? 1.2 : TALL)) F.prone = false; }
+    if (F.prone && Input.sprint && !F.ads) F.prone = false;
+    const crouch = !!Input.crouch && !F.prone, sprint = !!Input.sprint && !crouch && !F.prone && I.stamina > 0 && !F.ads;
+    I.crouching = crouch || F.prone; I.sprinting = sprint; I.prone = F.prone;
+    /* souffle retenu à la lunette (Maj en visée) : réduit le balancement, 5 s de réserve */
+    breathHeld = scopedNow() && !!Input.sprint && breathT > 0;
+    if (breathHeld) breathT = Math.max(0, breathT - dt); else breathT = Math.min(5, breathT + dt * (scopedNow() ? 0.5 : 1.2));
     const load = 1 - Math.min(0.25, cd.weightPenalty || 0);
-    const spd = (crouch ? CROUCH : sprint ? SPRINT : WALK * (F.ads ? 0.6 : 1)) * load;
+    const spd = (F.prone ? PRONE_SPD * (F.ads ? 0.6 : 1) : crouch ? CROUCH : sprint ? SPRINT : WALK * (F.ads ? 0.6 : 1)) * load;
     let fx = 0, fz = 0;
     if (Input.up) fz += 1; if (Input.down) fz -= 1; if (Input.right) fx += 1; if (Input.left) fx -= 1;
     if (Input.joy && Input.joy.active) { fx += Input.joy.x || 0; fz += -(Input.joy.y || 0); }
@@ -594,7 +619,7 @@ const InfantryFoot = (function () {
     const cy = Math.cos(Cam.yaw), sy = Math.sin(Cam.yaw);
     const dx = (cy * fz - sy * fx) * spd * dt, dz = (sy * fz + cy * fx) * spd * dt;
     mvF = fz; mvS = fx; backward = fz < -0.1 && Math.abs(fz) >= Math.abs(fx) * 0.5;
-    const h = crouch ? 1.2 : TALL;
+    const h = F.prone ? PRONE_H : crouch ? 1.2 : TALL;
     const tryMove = (nx, nz) => {
       const gy = gH(nx, nz);
       if (gy - F.y > 0.55) return false;
@@ -610,7 +635,7 @@ const InfantryFoot = (function () {
     else if (Math.abs(wrap(Cam.yaw - bodyYaw)) < 1.1) target = bodyYaw;
     bodyYaw += wrap(target - bodyYaw) * Math.min(1, dt * ((dx || dz) ? 10 : 6));
     const gy = gH(F.x, F.z);
-    if (Input.jump && F.onGround && I.stamina > 10 && !crouch) { F.vy = JUMP; F.onGround = false; I.stamina = Math.max(0, I.stamina - 10); }
+    if (Input.jump && F.onGround && I.stamina > 10 && !crouch && !F.prone) { F.vy = JUMP; F.onGround = false; I.stamina = Math.max(0, I.stamina - 10); }
     Input.jump = false;
     if (!F.onGround || F.y > gy + 0.05) {
       F.vy -= GRAV * dt; F.y += F.vy * dt;
@@ -643,17 +668,25 @@ const InfantryFoot = (function () {
   F.camera = function (dt, cam) {
     lastCam = cam;
     const I = Infantry;
+    curProne += ((F.prone ? 1 : 0) - curProne) * Math.min(1, dt * 6);
     let eye = F.y + EYE - (EYE - EYE_CROUCH) * curCrouch - 0.18 * landT;
+    eye += (F.y + EYE_PRONE - eye) * curProne;
     if (I.dead) eye = F.y + 0.5 + Math.max(0, 1.1 - deadT * 1.4);
-    const cp = Math.cos(Cam.pitch);
-    Cam.dir.set(cp * Math.cos(Cam.yaw), Math.sin(Cam.pitch), cp * Math.sin(Cam.yaw));
+    /* balancement de la lunette : plus fort debout et en mouvement, atténué allongé / souffle retenu */
+    const scoped = scopedNow(); swayT += dt;
+    const swK = scoped ? (F.prone ? 0.35 : I.crouching ? 0.7 : 1) * (I.moving ? 3 : 1) * (breathHeld ? 0.1 : 1) * (breathT <= 0 && Input.sprint ? 2 : 1) : 0;
+    swayX += ((Math.sin(swayT * 1.3) + Math.sin(swayT * 2.9) * 0.4) * 0.0035 * swK - swayX) * Math.min(1, dt * 8);
+    swayY += ((Math.sin(swayT * 1.9 + 1) + Math.sin(swayT * 3.7) * 0.4) * 0.003 * swK - swayY) * Math.min(1, dt * 8);
+    const cp = Math.cos(Cam.pitch + swayY);
+    Cam.dir.set(cp * Math.cos(Cam.yaw + swayX), Math.sin(Cam.pitch + swayY), cp * Math.sin(Cam.yaw + swayX));
     const first = F.fps || F.ads;
-    const fovT = (F.ads ? Math.max(24, Cam.fovBase * 0.5) : Cam.fovBase * (1 + 0.07 * curSprint)) + fovKick * 0.4;
+    const zoom = (Infantry.currentWeapon && Infantry.currentWeapon.data && Infantry.currentWeapon.data.scope) || 4;
+    const fovT = (scoped ? clamp(Cam.fovBase / zoom, 5, 18) : F.ads ? Math.max(24, Cam.fovBase * 0.5) : Cam.fovBase * (1 + 0.07 * curSprint)) + fovKick * 0.4;
     Cam._fov += (fovT - Cam._fov) * Math.min(1, dt * 12); cam.fov = Cam._fov; cam.updateProjectionMatrix();
     const targetDist = I.dead ? 3.5 : first ? 0.05 : TPS_DIST;
     Cam.dist += (targetDist - Cam.dist) * Math.min(1, dt * 12);
     const rx = -Math.sin(Cam.yaw), rz = Math.cos(Cam.yaw);
-    const side = first ? 0 : TPS_SIDE * (1 - curAim), fwd = first ? 0.12 : 0;
+    const side = first ? 0 : TPS_SIDE * (1 - curAim), fwd = first ? 0.12 + 0.5 * curProne : 0;
     const ox = F.x + rx * side + Math.cos(Cam.yaw) * fwd, oy = eye + (I.moving && F.onGround && first ? Math.sin(bobT * 2) * 0.012 : 0), oz = F.z + rz * side + Math.sin(Cam.yaw) * fwd;
     let d = Cam.dist;
     if (!first) for (let s = 0.3; s <= d; s += 0.25) {
@@ -681,6 +714,8 @@ const InfantryFoot = (function () {
       }
       return origCam.call(Cam, dt, cam);
     };
+    const origLook = Cam.look;
+    if (origLook) Cam.look = function (dx, dy) { if (F.active && !Infantry.inVehicle && scopedNow()) { const k = Math.max(0.12, Cam._fov / Cam.fovBase); return origLook.call(Cam, dx * k, dy * k); } return origLook.call(Cam, dx, dy); };
     const origSniper = Cam.setSniper;
     Cam.setSniper = function (on) { if (F.active && !Infantry.inVehicle) { F.ads = !!on && !Infantry.dead; return; } return origSniper.call(Cam, on); };
     Infantry.exitVehicle = F.exit;

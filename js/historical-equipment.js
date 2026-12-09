@@ -13,6 +13,11 @@ const WWII_PERIOD = { start: 1939, end: 1945 };
 const SMALL_ARMS = {
   /* États-Unis */
   "usa_m1_garand":  { nation: "usa", period: WWII_PERIOD, category: "rifle", name: "M1 Garand", caliber: "7.62x63mm", ammo: 8, rof: 40, damage: 45, range: 400, recoil: 0.8, weight: 4.8 },
+  /* Fusils de précision (lunette) */
+  "usa_m1903a4":    { nation: "usa", period: WWII_PERIOD, category: "sniper", name: "M1903A4 Springfield", caliber: "7.62x63mm", ammo: 5, rof: 20, damage: 120, range: 900, recoil: 1.8, weight: 4.5, scope: 4 },
+  "ger_k98k_zf39":  { nation: "ger", period: WWII_PERIOD, category: "sniper", name: "Karabiner 98k ZF39", caliber: "7.92x57mm", ammo: 5, rof: 20, damage: 125, range: 900, recoil: 1.8, weight: 4.6, scope: 6 },
+  "rus_mosin_pu":   { nation: "rus", period: WWII_PERIOD, category: "sniper", name: "Mosin-Nagant PU", caliber: "7.62x54mmR", ammo: 5, rof: 20, damage: 125, range: 900, recoil: 1.8, weight: 4.4, scope: 3.5 },
+  "uk_lee_enfield_t": { nation: "uk", period: WWII_PERIOD, category: "sniper", name: "Lee-Enfield No.4 (T)", caliber: "7.7x56mmR", ammo: 10, rof: 20, damage: 115, range: 900, recoil: 1.6, weight: 4.9, scope: 3.5 },
   "usa_m1903":      { nation: "usa", period: WWII_PERIOD, category: "rifle", name: "M1903 Springfield", caliber: "7.62x63mm", ammo: 5, rof: 25, damage: 55, range: 500, recoil: 1.0, weight: 4.0 },
   "usa_thompson":   { nation: "usa", period: WWII_PERIOD, category: "smg", name: "Thompson M1A1", caliber: "11.43x23mm", ammo: 20, rof: 700, damage: 35, range: 150, recoil: 0.6, weight: 4.8 },
   "usa_bar":        { nation: "usa", period: WWII_PERIOD, category: "lmg", name: "BAR M1918A2", caliber: "7.62x63mm", ammo: 20, rof: 450, damage: 45, range: 400, recoil: 1.2, weight: 7.3 },
@@ -136,6 +141,16 @@ const INFANTRY_CLASSES = {
     weightPenalty: 0.15,
     description: "Réparation plus efficace. Outils de réparation, carabine/fusil/PM.",
   },
+  sniper: {
+    name: "Tireur d'élite",
+    role: "tir de précision à longue distance",
+    primary: null,       /* fusil à lunette selon nation */
+    secondary: null,
+    grenades: 1,
+    equipment: ["scope"],
+    weightPenalty: 0.1,
+    description: "Fusil à lunette (zoom), un coup suffit à courte et longue distance. Retenez votre souffle (Maj en visée) et allongez-vous (Z) pour stabiliser le tir.",
+  },
   antitank: {
     name: "Antichar",
     role: "neutralisation des véhicules ennemis",
@@ -158,7 +173,9 @@ const InfantryClasses = {
     const lmg = Object.values(SMALL_ARMS).find(w => w.nation === nation && w.category === "lmg" && HistoricalEquipment.isWWII(w));
     const rifle = Object.values(SMALL_ARMS).find(w => w.nation === nation && w.category === "rifle" && HistoricalEquipment.isWWII(w));
     const at = Object.values(ANTI_TANK_WEAPONS).find(w => w.nation === nation && w.category === "at" && HistoricalEquipment.isWWII(w));
+    const sniper = Object.values(SMALL_ARMS).find(w => w.nation === nation && w.category === "sniper" && HistoricalEquipment.isWWII(w));
     switch (role) {
+      case "sniper": return sniper || rifle;
       case "rifleman": return rifle;
       case "assault": return smg || rifle;
       case "support": return lmg || rifle;
