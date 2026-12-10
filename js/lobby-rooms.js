@@ -27,8 +27,8 @@ const Salons = (function () {
     let ws; try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + Multi.server()); } catch (e) { S.ok = false; S.err = "Adresse du serveur invalide."; return; }
     S.ws = ws;
     ws.onopen = () => { S.ok = true; S.err = null; send({ t: "hello", cid: cid(), name: Store.name(), token: Account.token() }); draw(); if (S.pendingJoin) { const f = S.pendingJoin; S.pendingJoin = null; setTimeout(f, 250); } };
-    ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
-    ws.onclose = () => { S.ok = false; if (S.ws === ws) S.ws = null; if (alive()) { draw(); clearTimeout(S.retryT); S.retryT = setTimeout(connect, 2500); } };
+    ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (m.t === "kicked") { S.noRetry = true; S.err = m.msg; toast(m.msg + " Rechargez cette page pour reprendre ici."); draw(); return; } onMsg(m); };
+    ws.onclose = () => { S.ok = false; if (S.ws === ws) S.ws = null; if (alive() && !S.noRetry) { draw(); clearTimeout(S.retryT); S.retryT = setTimeout(connect, 2500); } };
     ws.onerror = () => { };
   }
   const alive = () => S.root && S.root.isConnected;
