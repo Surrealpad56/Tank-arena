@@ -74,8 +74,23 @@ function cidBusy(cid, c) {
   for (const r of rooms.values()) { const m = r.members.get(cid); if (m && m.sock && m.sock !== c.sock && !m.sock.destroyed) return true; }
   return false;
 }
+/* Prise de relais : le même cid (secret stocké dans le navigateur du joueur) qui se ré-identifie
+   depuis une autre page (QG → arène, arène → QG, F5, reconnexion rapide) remplace l'ancienne socket,
+   au lieu d'être refusé tant que l'ancienne n'a pas expiré côté serveur. */
+function kickOld(cid, c) {
+  const olds = new Set();
+  const p = presence.get(cid); if (p && p.c && p.c !== c) olds.add(p.c);
+  for (const r of rooms.values()) { const m = r.members.get(cid); if (m && m.client && m.client !== c) olds.add(m.client); }
+  for (const o of olds) {
+    if (!o.sock || o.sock === c.sock || o.sock.destroyed) continue;
+    try { sendTo(o.sock, { t: "kicked", msg: "Session reprise depuis une autre page ou un autre onglet." }); o.sock.end(); } catch (e) { }
+    setTimeout(() => { try { o.sock.destroy(); } catch (e) { } }, 300);
+    if (o.cid === cid) o.cid = null;
+  }
+}
 function adoptCid(c, cid) {
-  if (!cid || cidBusy(cid, c)) return false;
+  if (!cid) return false;
+  if (cidBusy(cid, c)) kickOld(cid, c);
   c.cid = cid;
   const p = presence.get(cid) || { cid };
   p.c = c; p.seen = Date.now(); presence.set(cid, p);
