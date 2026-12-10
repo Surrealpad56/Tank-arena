@@ -36,6 +36,12 @@
       <canvas id="minimap" width="240" height="252"></canvas>
       <div id="mini-cap" class="disp"><span id="mini-theme">—</span><span id="fps" class="num hidden"></span></div>
     </div>
+    <!-- Schéma du dernier char ennemi touché (haut gauche, petit) -->
+    <div id="foe" class="cut hidden">
+      <div id="foe-head"><span id="foe-name">—</span><span id="foe-crew" class="num">—</span></div>
+      <canvas id="foe-cv" width="260" height="150"></canvas>
+    </div>
+
     <div id="feed"></div>
     <div id="center">
       <div id="aim" class="neutral"><i></i></div>
@@ -48,27 +54,30 @@
       <div id="sc-info" class="num"><span id="sc-dist">—</span><span id="sc-el">—</span><span id="sc-ammo">—</span><span id="sc-zoom">—</span></div>
     </div>
     <div id="markers"></div>
+    <!-- Véhicule -->
     <div id="veh" class="cut">
-      <div id="veh-body">
-        <div class="veh-head"><b id="veh-name" class="disp">—</b><span id="veh-cat" class="num">—</span></div>
-        <canvas id="orient" width="120" height="120"></canvas>
-        <canvas id="veh-view" width="200" height="200"></canvas>
-        <div class="veh-stats">
-          <div><span>Vitesse</span><b id="spd" class="num">0</b></div>
-          <div><span>Rapport</span><b id="gear" class="num">N</b></div>
-          <div class="eng"><span>Moteur</span><div class="bar"><div id="eng-fill"></div></div></div>
+      <div id="veh-head">
+        <span id="veh-name" class="disp"></span>
+        <span id="veh-cat" class="disp"></span>
+      </div>
+      <div id="veh-body" class="veh-body">
+        <canvas id="veh-view" width="100" height="100"></canvas>
+        <div id="veh-stats">
+          <div class="spd"><b id="spd">0</b><span>km/h</span></div>
+          <div class="gear">Rapport <b id="gear">N</b></div>
+          <div class="rpm"><b id="rpm">0</b><span>t/min</span></div>
+          <div id="veh-lights">
+            <div class="light" id="light-move" title="Avancer / Reculer"><div class="light-dot"></div><span class="light-label">AVANCER</span></div>
+            <div class="light" id="light-fire" title="Tirer"><div class="light-dot"></div><span class="light-label">TIRER</span></div>
+            <div class="light" id="light-reload" title="Recharger"><div class="light-dot"></div><span class="light-label">RECHARGER</span></div>
+            <div class="light" id="light-turret" title="Tourner la tourelle"><div class="light-dot"></div><span class="light-label">TOURELLE</span></div>
+            <div class="light" id="light-fireout" title="Incendie"><div class="light-dot"></div><span class="light-label">INCENDIE</span></div>
+          </div>
         </div>
-        <div class="lights">
-          <div id="light-move" class="light" title="Mouvement"><span class="light-dot on"></span></div>
-          <div id="light-fire" class="light" title="Tir"><span class="light-dot on"></span></div>
-          <div id="light-reload" class="light" title="Rechargement"><span class="light-dot on"></span></div>
-          <div id="light-turret" class="light" title="Tourelle"><span class="light-dot on"></span></div>
-          <div id="light-fireout" class="light" title="Incendie"><span class="light-dot on"></span></div>
-        </div>
-        <div id="repair-status" class="hidden"><span id="repair-time">0</span>s · <span id="repair-modules">—</span></div>
+        <div id="repair-status" class="repair-status hidden">Réparation : <span id="repair-time">0</span>s · <span id="repair-modules">0</span></div>
       </div>
     </div>
-    <div id="inf" class="cut hidden">
+        <div id="inf" class="cut hidden">
       <div class="inf-head"><span id="inf-class" class="num">—</span></div>
       <div class="inf-bars">
         <div class="inf-row"><span>PV</span><div class="inf-bar"><div class="inf-fill inf-fill-health" id="inf-health" style="width:100%"></div></div><span id="inf-health-val" class="inf-val">100</span></div>
