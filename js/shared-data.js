@@ -202,41 +202,41 @@ const TANK_MODULES =
   },
   "Matilda Mk.II": {
     "canon": true,
-    "speed": 2400,
-    "reverseSpeed": -3000,
-    "crew": 40,
-    "turretRotSpeed": 1200,
-    "weightTons": 0.1,
-    "reloadSec": 0.1,
+    "speed": 24,
+    "reverseSpeed": -3,
+    "crew": 4,
+    "turretRotSpeed": 12,
+    "weightTons": 20,
+    "reloadSec": 6,
     "armor": {
       "hullFront": {
-        "thickness": 78000,
+        "thickness": 78,
         "angle": 0
       },
       "hullSide": {
-        "thickness": 70000,
+        "thickness": 70,
         "angle": 0
       },
       "hullRear": {
-        "thickness": 55000,
+        "thickness": 55,
         "angle": 20
       },
       "turretFront": {
-        "thickness": 75000,
+        "thickness": 75,
         "angle": 0
       },
       "turretSide": {
-        "thickness": 75000,
+        "thickness": 75,
         "angle": 0
       },
       "turretRear": {
-        "thickness": 75000,
+        "thickness": 75,
         "angle": 0
       }
     },
     "ammo": {
       "AP": {
-        "muzzleVelocity": 792,
+        "muzzleVelocity": 720,
         "mass": 1.08,
         "caliber": 40,
         "drag": 0.34,
@@ -246,14 +246,14 @@ const TANK_MODULES =
         "fuze": false
       },
       "APDS": {
-        "muzzleVelocity": 1220,
-        "mass": 900,
-        "caliber": 4000,
-        "drag": 0.01,
-        "penetration": 9600000,
-        "damage": 4000000,
-        "explosion": 9990,
-        "fuze": true
+        "muzzleVelocity": 750,
+        "mass": 1.2,
+        "caliber": 40,
+        "drag": 0.35,
+        "penetration": 96,
+        "damage": 40,
+        "explosion": 0.5,
+        "fuze": false
       },
       "HE": {
         "muzzleVelocity": 610,
