@@ -57,7 +57,7 @@ const HUD = (function () {
     try {
       ["hud", "score", "sc-a", "sc-b", "sc-mode", "sc-obj", "compass", "minimap", "mini-theme", "fps", "feed", "aim", "gun-mark", "range", "penetration", "target-info", "scope", "sc-dist", "sc-el", "sc-ammo", "sc-zoom", "markers",
         "veh-name", "veh-cat", "orient", "spd", "gear", "eng-fill", "m-engine", "m-canon", "m-trackL", "m-trackR", "crew", "an1", "an2", "ap1", "ap2", "slot1", "slot2", "reload", "reload-fill",
-        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "repair-panel", "repair-module", "repair-progress-bar", "repair-progress-text", "repair-status-text", "inf", "inf-health", "inf-stamina", "inf-weapon", "inf-ammo", "inf-grenades", "inf-class", "dmg-out", "dmg-out-val", "mortar-panel", "mortar-ammo", "mortar-shell", "mortar-angle", "mortar-status", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
+        "veh", "veh-body", "veh-view", "light-move", "light-fire", "light-reload", "light-turret", "light-fireout", "repair-status", "repair-time", "repair-modules", "foe", "foe-cv", "foe-name", "foe-crew", "rpm", "repair-mark", "rm-time", "rm-mod", "repair-panel", "repair-module", "repair-progress-bar", "repair-progress-text", "repair-status-text", "inf", "inf-health", "inf-stamina", "inf-weapon", "inf-ammo", "inf-grenades", "inf-class", "dmg-out", "dmg-out-val", "mortar-panel", "mortar-ammo", "mortar-shell", "mortar-angle", "mortar-status", "rep", "rep-cv", "rep-title", "rep-sub", "rep-list", "rep-hits", "rep-stats", "reload-txt", "respawn", "respawn-txt", "toast", "hit-ring", "touch", "t-reload", "t-reload-fill", "t-reload-label", "loading", "ld-title", "ld-sub", "ld-fill", "ld-step", "pause", "wait", "end", "mini"].forEach(i => el[i] = $(i));
       { const d = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
         for (const k in el) { const e = el[k]; if (e && e.nodeType === 1) Object.defineProperty(e, "textContent", { configurable: true, get() { return d.get.call(this); }, set(v) { v = String(v); if (d.get.call(this) !== v) d.set.call(this, v); } }); } }
       el.cmp = el.compass ? el.compass.getContext("2d") : null; el.mm = el.minimap ? el.minimap.getContext("2d") : null; el.or = el.orient ? el.orient.getContext("2d") : null;
@@ -186,9 +186,43 @@ const HUD = (function () {
       kill: isKill
     });
     if (outgoingHits.length > DMG_MAX_OUT) outgoingHits.pop();
+    foe = { tank: t, r, until: performance.now() + FOE_SHOW_MS };
+    drawFoe();
     refreshDamageUI();
     hitMarker();
   };
+
+  /* Schéma du dernier char ennemi touché (haut gauche) : modules, équipage, trajectoire de l'obus.
+     Il reste affiché quelques secondes après le dernier impact et se met à jour en direct. */
+  const FOE_SHOW_MS = 8000;
+  let foe = null;
+  function drawFoe() {
+    const box = el.foe; if (!box || !el["foe-cv"]) return;
+    if (!foe) { box.classList.add("hidden"); return; }
+    const t = foe.tank;
+    if (!t || !t.int || performance.now() > foe.until) { foe = null; box.classList.add("hidden"); return; }
+    box.classList.remove("hidden"); box.classList.toggle("dead", !!t.destroyed);
+    el["foe-name"].textContent = t._playerName || t._tankKey || "Ennemi";
+    let crew = "";
+    try { crew = "👤 " + Dmg.crewAlive(t) + "/" + Dmg.crewTotal(t); } catch (e) { }
+    el["foe-crew"].textContent = crew;
+    try {
+      const r = foe.r && Array.isArray(foe.r.segs) ? foe.r : null;
+      Dmg.drawTank(el["foe-cv"].getContext("2d"), 260, 150, t, r, true);
+    } catch (e) { console.error("[HUD] schéma de la cible :", e); foe = null; box.classList.add("hidden"); }
+  }
+
+  function updateRepairMark() {
+    const box = el["repair-mark"]; if (!box) return;
+    const t = localTank, job = t && t._repairJob;
+    if (!job) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    const sec = Math.ceil(Math.max(0, job.totalTicks - job.doneTicks) / 60);
+    box.style.setProperty("--rm-p", (job.totalTicks > 0 ? job.doneTicks / job.totalTicks * 100 : 0).toFixed(1));
+    if (el["rm-time"]) el["rm-time"].textContent = sec + " s";
+    const cur = job.jobs[job.jobIdx];
+    if (el["rm-mod"]) el["rm-mod"].textContent = cur ? cur.label : "Réparation";
+  }
 
   /* Dessin de l'état du char sur le panneau Véhicule (vue de dessus + voyants fonctions) */
   function refreshDamageUI() {
@@ -235,15 +269,12 @@ const HUD = (function () {
       if (fireDot) fireDot.classList.toggle("blink", fireOn);
 
       // Réparation en cours
-      if (t._repairing && t._repairQueue && t._repairQueue.length > 0) {
-        const secs = Math.ceil(Math.max(0, t._repairTimer) / 60);
-        const current = t._repairQueue[0];
-        el["repair-status"].classList.remove("hidden");
-        el["repair-time"].textContent = secs;
-        el["repair-modules"].textContent = (current ? current.label : "?") + " (" + t._repairQueue.length + " restant)";
-      } else {
-        el["repair-status"].classList.add("hidden");
-      }
+      { const job = t._repairJob, cur = job && job.jobs[job.jobIdx];
+        if (job && cur) {
+          el["repair-status"].classList.remove("hidden");
+          el["repair-time"].textContent = Math.ceil((job.totalTicks - job.doneTicks) / 60);
+          el["repair-modules"].textContent = cur.label + " (" + (job.jobs.length - job.jobIdx) + " restant)";
+        } else el["repair-status"].classList.add("hidden"); }
     }
 
     drawOutgoingHistory();
@@ -349,7 +380,7 @@ const HUD = (function () {
     dmgT += dt;
     if (dmgT > 0.05) {
       dmgT = 0;
-      refreshDamageUI();
+      refreshDamageUI(); drawFoe(); updateRepairMark();
     }
     if (rep && performance.now() > rep.until) { rep = null; if (el.rep) el.rep.classList.add("hidden"); if ($("rep-list")) $("rep-list").style.display = "none"; }
   }
@@ -500,7 +531,7 @@ const HUD = (function () {
 
   /* Zones opaques du HUD : on évite que les étiquettes de chars se posent dessus.
      Les rectangles sont mis en cache (coût de getBoundingClientRect non négligeable par image). */
-  const BLOCKERS = ["score", "veh", "dmg", "rep", "feed", "dmg-out", "inf"];
+  const BLOCKERS = ["score", "veh", "dmg", "feed", "dmg-out", "foe", "inf"];
   let blockRects = [], blockT = 0;
   function refreshBlockers() {
     blockRects = BLOCKERS.map(id => el[id]).filter(Boolean).map(e => {
@@ -524,6 +555,30 @@ const HUD = (function () {
     // Score
     { const mb = localTank && localTank.teamId === "B"; el["sc-a"].textContent = mb ? teamScore.B : teamScore.A; el["sc-b"].textContent = mb ? teamScore.A : teamScore.B; }
     el["sc-mode"].textContent = rules.modeLabel(); el["sc-obj"].textContent = rules.objectiveText();
+    // Vitesse / rapport / régime (t/min)
+    {
+      const kmh = Math.abs(t.speed || 0) * 12;
+      if (el.spd) el.spd.textContent = String(Math.round(kmh));
+      if (el.gear) {
+        const g = t.gear | 0;
+        el.gear.textContent = g === 0 ? "N" : (g > 0 ? "A" + g : "R" + Math.abs(g));
+      }
+      if (el.rpm) {
+        const maxKmh = (t._tankModules && t._tankModules.speed) || 40;
+        const load = Math.min(1, kmh / Math.max(8, maxKmh));
+        const g = Math.abs(t.gear | 0) || 1;
+        const engOk = t.modules && t.modules.engine && (t.engineHealth == null || t.engineHealth > 0);
+        let rpm = 0;
+        if (engOk && !t.destroyed) {
+          if (Math.abs(t.speed) < 0.02 && (t.gear | 0) === 0) rpm = 550;
+          else rpm = 650 + load * (900 + g * 180) + (t._driven ? 200 : 0);
+          if (t.engineHealth != null) rpm *= 0.55 + 0.45 * Math.max(0, Math.min(1, t.engineHealth / 100));
+        }
+        el.rpm.textContent = String(Math.round(rpm / 10) * 10);
+      }
+    }
+    if (el["veh-name"] && !el["veh-name"].textContent) { el["veh-name"].textContent = t._tankKey || ""; }
+    if (el["eng-fill"]) el["eng-fill"].style.width = Math.max(0, Math.min(100, t.engineHealth == null ? 100 : t.engineHealth)) + "%";
     // Munitions
     const am = selectedAmmos;
     [0, 1].forEach(i => {

@@ -607,62 +607,62 @@ class Tank extends Item {
     if (!this.modules.engine || this.engineHealth <= 0 || !this.modules.crew.driver) return;
     this._steerIn += dir;
   }
-  /* Construit la file de modules à réparer (endommagés ou détruits) */
-  _buildRepairQueue() {
-    if (!this.int) return [];
-    const queue = [];
-    for (const m of this.int.mods) {
+  /* ───── Réparation (appui unique sur R, char à l'arrêt) ─────
+     Tous les éléments endommagés (chenilles, moteur, transmission, culasse, anneau, équipage soigné, soute…)
+     sont traités l'un après l'autre. Durée d'un élément = poids × (0,35 + 0,65 × dégâts) ; une réparation
+     moyenne dure ≈ 30 s et le total est plafonné à 60 s (tout est alors accéléré proportionnellement). */
+  _buildRepairJobs() {
+    const W = { track: 14, engine: 20, trans: 17, breech: 16, ring: 13, battery: 10, vision: 7, stabilizer: 9, fuel: 12, ammo: 13, crew: 11 };
+    const jobs = [];
+    const add = (id, label, kind, dmg, extra) => jobs.push(Object.assign({ id, label, kind, sec: (W[kind] || 15) * (0.35 + 0.65 * Math.max(0, Math.min(1, dmg))) }, extra));
+    if (this.modules && !this.modules.trackLeft) add("trackL", "Chenille gauche", "track", 1);
+    if (this.modules && !this.modules.trackRight) add("trackR", "Chenille droite", "track", 1);
+    if (this.int) for (const m of this.int.mods) {
       if (!m.present || m.hp >= 0.999) continue;
-      // Modules détruits (hp <= 0) : réparation plus longue (2x)
-      m._repairTime = m.hp <= 0 ? (m.repairTime || 8) * 2 : (m.repairTime || 8);
-      queue.push(m);
+      add(m.id, m.label || m.id, m.kind || "other", 1 - Math.max(0, m.hp), { mod: m });
     }
-    // Ordre de priorité : équipage vital, puis arme, puis mouvement, puis autres
-    const prio = { commander: 0, gunner: 1, loader: 2, driver: 3, breech: 4, engine: 5, trans: 6, ring: 7, fuelL: 8, fuelR: 9, rackH: 10, rackH2: 10, rackT: 10, rackT2: 10 };
-    queue.sort((a, b) => (prio[a.role || a.id] || 99) - (prio[b.role || b.id] || 99));
-    return queue;
+    // priorité : équipage, arme, mouvement, le reste
+    const prio = { crew: 0, breech: 1, ring: 2, engine: 3, trans: 4, track: 5 };
+    jobs.sort((x, y) => (prio[x.kind] != null ? prio[x.kind] : 9) - (prio[y.kind] != null ? prio[y.kind] : 9));
+    let tot = jobs.reduce((n, j) => n + j.sec, 0);
+    if (tot > 60) { const k = 60 / tot; for (const j of jobs) j.sec *= k; tot = 60; }
+    for (const j of jobs) j.ticks = Math.max(30, Math.round(j.sec * 60));
+    return jobs;
   }
-
-  /* Gère le compte à rebours de réparation (appelé dans live(), 1 fois par tick ≈ 60 Hz) */
+  _finishRepairJob(j) {
+    if (j.id === "trackL") this.modules.trackLeft = true;
+    else if (j.id === "trackR") this.modules.trackRight = true;
+    else if (j.mod) { j.mod.hp = 1; }
+    if (this.view && this.view.setTrackBroken) this.view.setTrackBroken(!this.modules.trackLeft, !this.modules.trackRight);
+    if (this.int && typeof Dmg !== "undefined") Dmg.sync(this);
+    if (this === localTank) HUD.event("track", j.label + " réparé");
+  }
+  /* Appelé à chaque tick (≈ 60 Hz) */
   updateRepair() {
-    if (!this._repairing || !this._repairQueue || this._repairQueue.length === 0) {
-      this._repairing = false;
-      this._repairQueue = [];
-      this._repairTimer = 0;
-      return;
-    }
-    // Si le char bouge ou est détruit, on interrompt
+    const job = this._repairJob;
+    if (!job) { this._repairing = false; return; }
     if (this.destroyed || Math.abs(this.speed) > 0.3) {
-      this._repairing = false;
-      this._repairTimer = 0;
-      addDamageEvent(" ", "Réparation interrompue");
+      this._repairJob = null; this._repairing = false;
+      if (this === localTank && !this.destroyed) HUD.event("track", "Réparation interrompue");
       return;
     }
-    this._repairTimer--; // 1 frame par tick
-    // Répare le module courant quand son temps est écoulé
-    while (this._repairTimer <= 0 && this._repairQueue.length > 0) {
-      const m = this._repairQueue[0];
-      this._repairTimer += (m._repairTime || m.repairTime || 8) * 60; // temps du module suivant (en frames)
-      m.hp = 1;
-      Dmg.sync(this);
-      addDamageEvent(" ", m.label + " réparé");
-      this._repairQueue.shift();
+    const cur = job.jobs[job.jobIdx];
+    if (!cur) { this._repairJob = null; this._repairing = false; return; }
+    job.doneTicks++; job.curTicks = (job.curTicks || 0) + 1;
+    if (job.curTicks >= cur.ticks) {
+      this._finishRepairJob(cur);
+      job.jobIdx++; job.curTicks = 0;
+      if (job.jobIdx >= job.jobs.length) { this._repairJob = null; this._repairing = false; if (this === localTank) HUD.event("track", "Réparations terminées"); }
     }
-    // Nettoie les modules déjà réparés (hp >= 0.999) ou plus présents
-    this._repairQueue = this._repairQueue.filter(m => m.present && m.hp < 0.999);
   }
-
-  /* Démarre la réparation (appelé une fois par appui sur R) */
   repair() {
-    if (this.destroyed || Math.abs(this.speed) > 0.3) return;
-    if (!this.int) return;
-    // Reconstruit toujours la file à partir des dégâts actuels (modules endommagés OU détruits)
-    this._repairQueue = this._buildRepairQueue();
-    if (this._repairQueue.length === 0) return;
+    if (this.destroyed || Math.abs(this.speed) > 0.3 || this._repairJob) return;
+    const jobs = this._buildRepairJobs();
+    if (!jobs.length) { if (this === localTank) HUD.event("track", "Rien à réparer"); return; }
+    const total = jobs.reduce((n, j) => n + j.ticks, 0);
+    this._repairJob = { jobs, jobIdx: 0, doneTicks: 0, curTicks: 0, totalTicks: total };
     this._repairing = true;
-    // Recalcule TOUJOURS le temps total quand on ré-appuie sur R (même après interruption)
-    this._repairTimer = this._repairQueue.reduce((sum, m) => sum + m.repairTime, 0) * 60;
-    addDamageEvent(" ", "Réparation en cours… " + this._repairQueue.length + " module(s)");
+    if (this === localTank) HUD.event("track", "Réparation · " + jobs.length + " élément(s) · ~" + Math.round(total / 60) + " s");
   }
   /* Le canon est-il aligné (écart en radians) sur l'azimut demandé ? */
   fire() {
