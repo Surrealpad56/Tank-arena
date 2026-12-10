@@ -29,7 +29,24 @@ const BotInfantry = (function () {
   const flying = [];
   let tracers = null, tracerPos = null, tracerData = [], parts = [], partTex = null, mixTeams = {};
   const NAT_OF = {};
-  const diffMul = () => { const d = String(ARENA_CFG.difficulty || "normal").toLowerCase(); return /easy|facile/.test(d) ? 0.6 : /hard|diff|expert/.test(d) ? 1.4 : 1; };
+  /* Difficulté du lobby (debutant → maître) : précision de tir, repérage, distance de vue. */
+  const INF_DIFF = {
+    debutant:  { precision: 0.40, spot: 0.50, vision: 0.55 },
+    facile:    { precision: 0.62, spot: 0.70, vision: 0.75 },
+    moyen:     { precision: 1.00, spot: 1.00, vision: 1.00 },
+    difficile: { precision: 1.25, spot: 1.20, vision: 1.25 },
+    expert:    { precision: 1.50, spot: 1.45, vision: 1.50 },
+    maitre:    { precision: 1.75, spot: 1.70, vision: 1.80 }
+  };
+  function infD() {
+    const k = typeof diffKey === "function" ? diffKey() : "moyen";
+    return INF_DIFF[k] || INF_DIFF.moyen;
+  }
+  function rawRange(s) { return s.at ? 130 : s.cat === "sniper" ? 260 : s.cat === "smg" ? 55 : s.cat === "lmg" ? 110 : 90; }
+  /* Distance de tir : portée de l'arme × vision. */
+  function rangeOf(s) { return rawRange(s) * infD().vision; }
+  /* Distance à laquelle un ennemi peut être repéré (vision × spot, un peu au-delà de la portée utile). */
+  function lookRange(s) { const D = infD(); return rawRange(s) * D.vision * (0.8 + 0.7 * D.spot); }
 
   /* ───── Effets : traceurs (un seul LineSegments) et particules (sprites) ───── */
   const MAX_TR = 140, MAX_PART = 120;
@@ -205,28 +222,32 @@ const BotInfantry = (function () {
     }
     return true;
   }
-  function rangeOf(s) { return s.at ? 130 : s.cat === "sniper" ? 260 : s.cat === "smg" ? 55 : s.cat === "lmg" ? 110 : 90; }
   function pickTarget(s) {
-    const R = rangeOf(s) * 1.5, ex = s.x, ez = s.z, ey = s.y + 1.5;
+    const D = infD(), R = lookRange(s), ex = s.x, ez = s.z, ey = s.y + 1.5;
     let best = null, bd = R;
+    const conceal = (prone, crouch) => prone ? (1.55 - 0.55 * D.spot) : crouch ? (1.22 - 0.22 * D.spot) : 1;
     const consider = (kind, ref, x, y, z, bias) => {
       const d = Math.hypot(x - ex, z - ez) * bias; if (d >= bd) return;
       if (!losClear(ex, ey, ez, x, y, z)) return;
       bd = d; best = { kind, ref, x, y, z, d: Math.hypot(x - ex, z - ez) };
     };
-    /* soldats ennemis (grille) */
+    /* soldats ennemis (grille) — un faible repérage rate plus souvent les cibles basses */
     const cx = (s.x / CELL) | 0, cz = (s.z / CELL) | 0, r = Math.ceil(R / CELL);
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
       const a = grid.get((cx + i) * 4096 + (cz + j)); if (!a) continue;
-      for (const o of a) if (o.team !== s.team) consider("soldier", o, o.x, o.y + (o.prone ? 0.35 : o.crouch ? 0.9 : 1.3), o.z, s.at ? 2.5 : 1);
+      for (const o of a) if (o.team !== s.team) consider("soldier", o, o.x, o.y + (o.prone ? 0.35 : o.crouch ? 0.9 : 1.3), o.z, (s.at ? 2.5 : 1) * conceal(o.prone, o.crouch));
     }
     /* chars ennemis */
     if (s.at) for (const t of tanksCache) {
       if (t.teamId === s.team) continue; const p = t.view.root.position;
-      consider("tank", t, p.x, p.y + 1.3, p.z, s.at ? 0.5 : 4);                 // les armes légères ne visent un char qu'en dernier recours
+      consider("tank", t, p.x, p.y + 1.3, p.z, (s.at ? 0.5 : 4) * (1.15 - 0.15 * D.spot));
     }
     /* joueur à pied */
-    if (typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot() && !Infantry.dead && s.team !== teamId) { const w = InfantryFoot.worldPos(); consider("player", null, w.x, w.y + (InfantryFoot.prone ? 0.35 : 1.2), w.z, 0.9); }
+    if (typeof InfantryFoot !== "undefined" && InfantryFoot.isOnFoot() && !Infantry.dead && s.team !== teamId) {
+      const w = InfantryFoot.worldPos();
+      const prone = !!InfantryFoot.prone, crouch = typeof Infantry !== "undefined" && !!Infantry.crouching;
+      consider("player", null, w.x, w.y + (prone ? 0.35 : 1.2), w.z, 0.9 * conceal(prone, crouch));
+    }
     return best;
   }
   function objective(s) {
@@ -261,7 +282,7 @@ const BotInfantry = (function () {
       if (s.deadT > CORPSE_TIME) { if (s.respawnIn > 0 && !gameOver) { place(s); S.dead = -1; } else { s.rig.root.visible = false; s.hidden = true; } }
       return;
     }
-    s.aiT -= dt; if (s.aiT <= 0) { s.aiT = 1 / AI_HZ + rnd() * 0.05; think(s); }
+    s.aiT -= dt; if (s.aiT <= 0) { s.aiT = (1 / AI_HZ) * (1.35 - 0.35 * infD().spot) + rnd() * 0.05; think(s); }
     s.strafeT -= dt; s.cool -= dt; s.fireT -= dt;
     s.flinch = Math.max(0, s.flinch - dt * 4); s.recoil = Math.max(0, s.recoil - dt * 9);
     /* déplacement */
@@ -316,7 +337,7 @@ const BotInfantry = (function () {
   function fireLogic(s, t, dt) {
     if (s.reloadT > 0) { s.reloadT -= dt; if (s.reloadT <= 0) { s.reloadT = 0; s.mag = s.w.ammo || 30; } return; }
     if (s.cool > 0 || s.fireT > 0) return;
-    const mul = diffMul(), d = t.d;
+    const mul = infD().precision, d = t.d;
     if (s.at) {                                                    // roquette sur un char, sinon tir léger
       if (t.kind === "tank" && d <= 130) {
         s.rocketT -= dt; if (s.rocketT > 0) return;

@@ -77,7 +77,7 @@ const Salons = (function () {
   const ROWS = [
     ["theme", "Carte", "Le terrain de la partie"], ["weather", "Météo", "Identique pour tous les joueurs"], ["tod", "Heure", "Soleil, aube, crépuscule ou nuit"], ["maxPlayers", "Joueurs maximum", "Places humaines dans le salon"],
     ["teamMode", "Choix des équipes", null], ["botsA", "Bots équipe A", "Chars IA gérés par l'hôte"], ["botsB", "Bots équipe B", "Chars IA gérés par l'hôte"],
-    ["difficulty", "Difficulté de l'IA", "Précision et cadence de tir des bots"], ["scoreToWin", "Score à atteindre", "Destructions + zones capturées"],
+    ["difficulty", "Difficulté de l'IA", "Chars et fantassins : précision, repérage, distance de vue"], ["scoreToWin", "Score à atteindre", "Destructions + zones capturées"],
     ["respawnBots", "Réapparition des bots", "Les bots détruits reviennent"], ["caps", "Zones de capture", "Désactivées : combat pur, les bots traquent l'ennemi"], ["allowLate", "Entrée en cours de partie", "Un joueur peut rejoindre un match commencé"]
   ];
   function optRows(cfg, ed, hostName) {
