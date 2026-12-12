@@ -110,7 +110,7 @@ const Dmg = (function () {
     mk("vision", "ring", "Periscope / optique", "h", [L * 0.05, H * 0.8, 0], [0.18, 0.16, W * 0.1], { res: 4, dense: false, vuln: 1.5, shape: "box" });
     mk("battery", "engine", "Batterie", "h", [-L * 0.11, y0 + hh * 0.62, 0], [L * 0.08, hh * 0.14, W * 0.18], { res: 6, dense: false, vuln: 1.2, shape: "box" });
 
-    return { mods, fill: 1, fire: null, extinguisher: 1, reloadMult: 1, xray: null, byId: Object.fromEntries(mods.map(m => [m.id, m])) };
+    return { mods, fill: 1, fire: null, extinguisher: 5, reloadMult: 1, xray: null, byId: Object.fromEntries(mods.map(m => [m.id, m])) };
   };
 
   /* ───── Géométrie : repères coque / tourelle ───── */
@@ -381,10 +381,22 @@ const Dmg = (function () {
     I.fire = { t: 0, tried: false };
     tank._ev("fire", "Incendie !");
   };
+  /* Extincteur manuel (touche X) : 5 charges, 80 % de réussite, 1,2 s entre deux essais, équipage requis. */
+  D.extinguish = function (tank) {
+    const I = tank.int; if (!I || tank.destroyed) return;
+    if (tank._extCd && performance.now() < tank._extCd) return;
+    if (!I.fire) { tank._ev("fire-out", "Pas d'incendie à éteindre"); tank._extCd = performance.now() + 600; return; }
+    if (I.extinguisher <= 0) { tank._ev("fire", "Plus d'extincteur !"); tank._extCd = performance.now() + 1200; return; }
+    if (D.crewAlive(tank) <= 0) return;
+    tank._extCd = performance.now() + 1200;
+    I.extinguisher--;
+    if (rnd() < 0.8) { I.fire = null; tank._ev("fire-out", "Extincteur : incendie maîtrisé (" + I.extinguisher + " restant" + (I.extinguisher > 1 ? "s" : "") + ")"); }
+    else tank._ev("fire", "Extincteur sans effet (" + I.extinguisher + " restant" + (I.extinguisher > 1 ? "s" : "") + ")");
+  };
   D.tick = function (tank) {
     const I = tank.int; if (!I || !I.fire || tank.destroyed) return;
     const f = I.fire; f.t++;
-    if (f.t === 150 && I.extinguisher > 0) {
+    if (f.t === 150 && I.extinguisher > 0 && tank !== localTank) {     // bots : extincteur automatique ; le joueur le déclenche avec X
       I.extinguisher--;
       if (rnd() < 0.8) { I.fire = null; tank._ev("fire-out", "Extincteur : incendie maîtrisé"); return; }
       tank._ev("fire", "Extincteur sans effet");

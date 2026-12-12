@@ -99,6 +99,7 @@ const Infantry = (function () {
       if (secondary) I.weapons.push({ key: secondary.name, ammo: secondary.ammo, reserve: secondary.ammo * 2, equipped: false, data: secondary });
       I.currentWeapon = I.weapons[0] || null;
       I.grenades = cls.grenades || 0;
+      I.medkits = cls.medkits || 0;
       I.health = I.maxHealth = 100;
       I.stamina = I.maxStamina = 100;
       I.dead = false;

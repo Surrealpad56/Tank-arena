@@ -243,7 +243,7 @@ class Shell extends Item {
     this.mesh.frustumCulled = false;
     World.S.scene.add(this.mesh);
     this._orient();
-    if (typeof Net !== "undefined" && Net.on && owner && !owner.remote && !origin.net) Net.shot(owner, origin, ammoType, ownerVel);
+    if (typeof Net !== "undefined" && Net.on && owner && !owner.remote && !origin.net) Net.shot(owner, origin, ammoType, ownerVel, ownerModules);
   }
   getPenetration(distM) { const k = this.drag * 0.0008, v = this.muzzleVelocity * Math.exp(-k * distM); return Math.round(this.penetration0 * Math.pow(v / this.muzzleVelocity, 1.4285)); }
   _orient() {

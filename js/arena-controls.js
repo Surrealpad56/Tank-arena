@@ -49,6 +49,7 @@ function setupControls(canvas) {
       else if (e.code === "KeyC") Infantry.toggleCamera();
       else if (e.code === "KeyZ") { if (typeof InfantryFoot !== "undefined") InfantryFoot.toggleProne(); }
       else if (e.code === "KeyG") { if (Infantry.throwGrenade) Infantry.throwGrenade(); }
+      else if (e.code === "KeyQ") { if (typeof InfantryFoot !== "undefined") InfantryFoot.heal(); }
       else if (e.code === "Digit1" || e.code === "Numpad1") Infantry.switchWeapon(0);
       else if (e.code === "Digit2" || e.code === "Numpad2") Infantry.switchWeapon(1);
       else if (e.code === "KeyV") Cam.setSniper(!(Infantry.foot && Infantry.foot.ads));
@@ -60,6 +61,7 @@ function setupControls(canvas) {
     else if (e.code === "KeyE") localTank.gear = Math.min(6, localTank.gear + 1);
     else if ((e.code === "Digit1" || e.code === "Numpad1") && typeof switchAmmo === "function") switchAmmo(selectedAmmos[0]);
     else if ((e.code === "Digit2" || e.code === "Numpad2") && typeof switchAmmo === "function") switchAmmo(selectedAmmos[1]);
+    else if (e.code === "KeyX") { if (localTank.int && typeof Dmg !== "undefined") Dmg.extinguish(localTank); }
     else if (e.code === "KeyV") Cam.setSniper(!Cam.sniper);
     else if (e.code === "KeyM") { const m = document.getElementById("mini"); if (m) m.classList.toggle("big"); }
   });

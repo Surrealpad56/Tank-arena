@@ -284,8 +284,13 @@ const InfantryFoot = (function () {
       const sh = BotInfantry.rayHit(O.x, O.y, O.z, dir.x, dir.y, dir.z, hitT, tank() ? tank().teamId : "A");
       if (sh) { hitT = sh.t; hit = { kind: "soldier" }; BotInfantry.hurt(sh.s, (d.damage || 30) * (sh.head ? 2.2 : 1) * (0.85 + Math.random() * 0.3), "player"); hitMarkT = 0.25; }
     }
+    if (typeof NetInf !== "undefined" && NetInf.on()) {                              // joueurs à pied adverses (multijoueur)
+      const nh = NetInf.rayHit(O.x, O.y, O.z, dir.x, dir.y, dir.z, hitT);
+      if (nh) { hitT = nh.t; hit = { kind: "soldier" }; NetInf.hit(nh, (d.damage || 30) * (nh.head ? 2.2 : 1) * (0.85 + Math.random() * 0.3), O.x, O.z); hitMarkT = 0.25; }
+    }
     const tp = new THREE.Vector3(O.x + dir.x * hitT, O.y + dir.y * hitT, O.z + dir.z * hitT);
     addBullet(m, tp, hit, tp);
+    if (typeof NetInf !== "undefined" && NetInf.on()) NetInf.sendShot(m, tp);
     muzzleEffects(m, dir, 8); ejectCasing();
     if (w.ammo === 0 && w.reserve > 0) HUD.toast("Chargeur vide — R");
   }
@@ -397,6 +402,7 @@ const InfantryFoot = (function () {
         Cam.shake && Cam.shake(Math.max(0, 0.5 - Math.hypot(p.x - F.x, p.z - F.z) * 0.03));
         const d = Math.hypot(p.x - F.x, p.z - F.z, p.y - (F.y + 1));
         if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) BotInfantry.blast(p.x, p.y, p.z, 7, 130, tank() ? tank().teamId : "A", "player");
+        if (typeof NetInf !== "undefined" && NetInf.on()) NetInf.sendBlast(p.x, p.y, p.z);
         if (d < 7 && !Infantry.dead) F.damage(Math.round(120 * (1 - d / 7)), p.x, p.z);
         World.S.scene.remove(g.m); grenades.splice(i, 1);
       }
@@ -406,8 +412,10 @@ const InfantryFoot = (function () {
   /* ==========================================================================
      SANTÉ, DÉGÂTS, MORT
      ========================================================================== */
-  F.damage = function (amount, fromX, fromZ) {
+  let lastBy = null;
+  F.damage = function (amount, fromX, fromZ, by) {
     const I = Infantry; if (!F.active || I.dead || amount <= 0) return;
+    if (by) lastBy = by;
     I.health = Math.max(0, I.health - amount); dmgFlash = Math.min(1, dmgFlash + 0.3 + amount / 80); flinchT = 1;
     if (fromX !== undefined) { dmgDir = Math.atan2(fromZ - F.z, fromX - F.x); dmgDirT = 1.4; }
     Cam.shake && Cam.shake(0.3);
@@ -416,6 +424,7 @@ const InfantryFoot = (function () {
   F.die = function () {
     const I = Infantry; if (I.dead) return;
     I.dead = true; deadT = 0; reloadT = 0; deathStyle = Math.floor(Math.random() * 3); F.ads = false; F.prone = false; HUD.toast("ÉLIMINÉ");
+    if (typeof NetInf !== "undefined" && NetInf.on()) { NetInf.sendDeath(lastBy); lastBy = null; }
     if (hud.dead) hud.dead.classList.add("on");
   };
   function respawn() {
@@ -427,6 +436,50 @@ const InfantryFoot = (function () {
     if (t && !t.destroyed) { F.enter(true); HUD.toast("Réapparition dans le char"); }
     else { F.active = true; I.inVehicle = false; HUD.toast("Réapparition à pied"); }
   }
+  /* ───── Médecin : touche Q — soigne l'allié blessé le plus proche (fantassin IA, joueur à pied, équipage du char), sinon soi-même ───── */
+  let healCd = 0;
+  F.heal = function () {
+    const I = Infantry;
+    if (!F.active || I.dead) return;
+    if (I.classKey !== "medic") { HUD.toast("Seul le médecin peut soigner (classe Médecin)"); return; }
+    if (healCd > 0) return;
+    if ((I.medkits | 0) <= 0) { HUD.toast("Plus de trousse de soins"); healCd = 1; return; }
+    const AMT = 45, R = 4.5;
+    const myTeam = tank() ? tank().teamId : "A";
+    let best = null, bd = R, kind = null;
+    if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) {
+      const s = BotInfantry.nearestWounded && BotInfantry.nearestWounded(F.x, F.y, F.z, R, myTeam);
+      if (s) { best = s; kind = "bot"; bd = Math.hypot(s.x - F.x, s.z - F.z); }
+    }
+    if (typeof NetInf !== "undefined" && NetInf.on()) {
+      const p = NetInf.nearestAlly(F.x, F.z, R, myTeam);
+      if (p && p.d < bd) { best = p; kind = "net"; bd = p.d; }
+    }
+    const t = tank();
+    let crewHurt = null;
+    if (t && !t.destroyed && t.int && t.view && Math.hypot(t.view.root.position.x - F.x, t.view.root.position.z - F.z) < 6) {
+      crewHurt = t.int.mods.filter(m => m.kind === "crew" && m.hp > 0 && m.hp < 0.999);
+    }
+    if (kind === "bot") { BotInfantry.healSoldier(best, AMT); HUD.toast("Allié soigné"); }
+    else if (kind === "net") { NetInf.sendHeal(best.id, AMT); HUD.toast("Allié soigné : " + best.name); }
+    else if (crewHurt && crewHurt.length) { for (const m of crewHurt) m.hp = 1; try { Dmg.sync(t); } catch (e) { } HUD.toast("Équipage soigné (" + crewHurt.length + ")"); }
+    else if (I.health < I.maxHealth - 1) { I.health = Math.min(I.maxHealth, I.health + AMT); HUD.toast("Vous vous soignez"); }
+    else { HUD.toast("Personne à soigner à proximité"); healCd = 0.6; return; }
+    I.medkits--; healCd = 3; throwT = 0.5;
+  };
+  F.healed = function (amt, who) { if (Infantry.dead) return; Infantry.health = Math.min(Infantry.maxHealth, Infantry.health + amt); HUD.toast("Soigné" + (who ? " par " + who : "")); };
+
+  /* ───── État diffusé aux autres joueurs (multijoueur) ───── */
+  F.netState = function () {
+    const I = Infantry, w = I.currentWeapon, cat = w && w.data && w.data.category;
+    return { x: F.x, y: F.y, z: F.z, yaw: bodyYaw, pitch: Cam.pitch, moving: !!(I.moving && F.onGround), sprint: !!(I.sprinting && I.moving && F.onGround), crouch: !!I.crouching && !F.prone, prone: F.prone, ads: !!F.ads, dead: !!I.dead, air: !F.onGround,
+      back: backward, strafe: mvS, speed: curSpeed, ds: deathStyle, cat: cat === "at" ? "at" : cat === "lmg" ? "lmg" : cat === "smg" ? "smg" : cat === "sniper" ? "sniper" : "rifle", nation: I.nation || "ger", cls: I.classKey, hp: I.health };
+  };
+  F.netShot = function (m, tp) {
+    addBullet(m, tp, { kind: "ground" }, tp);
+    for (let i = 0; i < 2; i++) addPuff(m.x, m.y, m.z, (Math.random() - .5) * 0.6, 0.3, (Math.random() - .5) * 0.6, 0.18, 0.9, 0.35);
+    try { playFireSound(m.x * M2PX, m.z * M2PX, 24); } catch (e) { }
+  };
   function threatScan() {
     const me = tank(); if (!me) return;
     for (const it of items) {
@@ -645,7 +698,7 @@ const InfantryFoot = (function () {
     if (sprint && I.moving) I.stamina = Math.max(0, I.stamina - dt * 18); else I.stamina = Math.min(I.maxStamina, I.stamina + dt * 12);
     if (I.stamina <= 0) Input.sprint = false;
     if (I.health < I.maxHealth) I.health = Math.min(I.maxHealth, I.health + dt * 0.8);
-    cooldown = Math.max(0, cooldown - dt);
+    cooldown = Math.max(0, cooldown - dt); healCd = Math.max(0, healCd - dt);
     if (reloadT > 0) { reloadT -= dt; if (reloadT <= 0) { reloadT = 0; finishReload(); } }
     const full = I.currentWeapon && I.currentWeapon.data && ["smg", "lmg"].includes(I.currentWeapon.data.category);
     if (Input.fire && cooldown <= 0 && !sprint && (full || !firePrev)) fireShot();

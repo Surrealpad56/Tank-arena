@@ -154,6 +154,7 @@ function frame(now) {
   if (typeof Infantry !== "undefined" && Infantry.enabled && !Infantry.inVehicle) Infantry.update(dt, Input);
   if (typeof InfantryWeapons !== "undefined" && InfantryWeapons.enabled) InfantryWeapons.update(dt);
   if (typeof BotInfantry !== "undefined" && BotInfantry.enabled) BotInfantry.update(live ? dt : 0);
+  if (typeof NetInf !== "undefined" && Net.on) NetInf.update(dt);
   World.render();
 }
 

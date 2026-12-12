@@ -151,6 +151,17 @@ const INFANTRY_CLASSES = {
     weightPenalty: 0.1,
     description: "Fusil à lunette (zoom), un coup suffit à courte et longue distance. Retenez votre souffle (Maj en visée) et allongez-vous (Z) pour stabiliser le tir.",
   },
+  medic: {
+    name: "Médecin",
+    role: "soins aux alliés",
+    primary: null,       /* pistolet-mitrailleur ou carabine selon nation */
+    secondary: null,
+    grenades: 1,
+    medkits: 5,
+    equipment: ["medkit"],
+    weightPenalty: 0.05,
+    description: "Touche Q : soigne l'allié blessé le plus proche (fantassins, joueurs, équipage d'un char à moins de 6 m) ou vous-même. 5 trousses de soins.",
+  },
   antitank: {
     name: "Antichar",
     role: "neutralisation des véhicules ennemis",
@@ -180,6 +191,7 @@ const InfantryClasses = {
       case "assault": return smg || rifle;
       case "support": return lmg || rifle;
       case "engineer": return rifle || smg;
+      case "medic": return smg || rifle;
       case "antitank": return at || rifle;
       default: return rifle;
     }

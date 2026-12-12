@@ -72,6 +72,7 @@ const Net = (function () {
     });
   }
   function dropPeer(id) {
+    if (typeof NetInf !== "undefined") NetInf.drop(id);
     const t = N.peers.get(id); N.peers.delete(id);
     // Les bots enregistrés par l'hôte (ids « b… ») sont de vrais Tank locaux : on ne les détruit pas.
     if (t instanceof NetTank) { t.kill(); if (t.view) World.S.scene.remove(t.view.root); }
@@ -153,10 +154,12 @@ const Net = (function () {
     add(localTank);
     if (N.host) for (const [id, t] of N.peers) if (t && id[0] === "b") add(t);
     if (l.length) send({ t: "s", l });
+    if (typeof NetInf !== "undefined") NetInf.tick();
   };
-  N.shot = function (owner, o, ammo, vel) {
+  N.shot = function (owner, o, ammo, vel, mods) {
     if (!N.on || !owner.netId) return;
-    send({ t: "shot", id: owner.netId, a: ammo, x: r1(o.x), y: r1(o.y), z: r1(o.z), dx: r3(o.dx), dy: r3(o.dy), dz: r3(o.dz), vx: r3(vel ? vel.x : 0), vy: r3(vel ? vel.y : 0) });
+    const ad = mods && mods !== owner._tankModules && mods.ammo && mods.ammo[ammo] ? mods.ammo[ammo] : undefined;   // munition hors char (roquette antichar du fantassin)
+    send({ t: "shot", ad, id: owner.netId, a: ammo, x: r1(o.x), y: r1(o.y), z: r1(o.z), dx: r3(o.dx), dy: r3(o.dy), dz: r3(o.dz), vx: r3(vel ? vel.x : 0), vy: r3(vel ? vel.y : 0) });
   };
   N.dead = function (tank, killer, big) { if (N.on && tank.netId) send({ t: "dead", id: tank.netId, by: killer && killer.netId || null, big: !!big }); };
   N.resp = function (t) { if (N.on && t.netId) send({ t: "resp", id: t.netId, x: r1(t.x), y: r1(t.y), a: r3(t.alphaTank) }); };
@@ -176,6 +179,8 @@ const Net = (function () {
       case "bots": for (const b of m.l || []) addPeer(b); if (m.sc && !N.host) { teamScore.A = m.sc.A; teamScore.B = m.sc.B; } break;
       case "host": N.hostId = m.id; if (m.id === N.id) becomeHost(); break;
       case "err": note(m.msg || "Erreur du serveur"); break;
+      case "hr": if (m.to === N.id) applyHitReport(m); break;
+      default: if (typeof NetInf !== "undefined") NetInf.onMsg(m); break;
       case "kicked": note(m.why || "Vous avez quitté le salon"); leaveToLobby(); break;
       case "s": for (const e of m.l) {
         const t = N.peers.get(e[0]); if (!t || t.destroyed || !t.remote) continue;
@@ -185,8 +190,9 @@ const Net = (function () {
       } break;
       case "shot": {
         const sh = N.peers.get(m.id); if (!sh || !sh.remote || sh.destroyed) break;
-        new Shell({ x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, net: true }, m.a, sh, sh._tankModules, { x: m.vx, y: m.vy });
-        const data = getAmmoData(m.a, sh._tankModules); sh.recoilOffset = Math.min(0.9, data.caliber * 0.0075); sh._firedTimer = 180;
+        const mods = m.ad ? { ammo: { [m.a]: m.ad } } : sh._tankModules;
+        new Shell({ x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, net: true }, m.a, sh, mods, { x: m.vx, y: m.vy });
+        const data = getAmmoData(m.a, mods); sh.recoilOffset = Math.min(0.9, data.caliber * 0.0075); sh._firedTimer = 180;
         FX.muzzleFlash(m.x * PX, m.z * PX, m.y * PX, m.dx, m.dz, m.dy, data.caliber); playFireSound(m.x, m.y, data.caliber);
         break;
       }
@@ -200,6 +206,43 @@ const Net = (function () {
       }
     }
   }
+  /* ───── Rapports d'impact entre joueurs ─────
+     Les dégâts d'un char joueur sont décidés sur SA machine. Pour que le tireur voie le résultat réel
+     (schéma des modules, perforation, dégâts…), la victime lui renvoie un rapport compact (« hr »). */
+  const rnd3 = v => (typeof v === "number" ? Math.round(v * 1000) / 1000 : Array.isArray(v) ? v.map(rnd3) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, rnd3(x)])) : v);
+  function sendReport(r) {
+    try {
+      send({ t: "hr", to: N._shooter, v: N.id, o: r.outcome, k: r.kind, sh: r.shell, p: r.pen, e: r.eff, z: r.zone, en: rnd3(r.entry), ep: rnd3(r.endPt), ex: rnd3(r.exit), sg: rnd3((r.segs || []).slice(0, 40).map(s => ({ a: s.a, b: s.b, k: s.k }))), fh: rnd3(r.faceHit),
+        ch: (r.changes || []).map(c => [c.m.id, rnd3(c.from), rnd3(c.to)]), nt: r.notes || [], dt: r.detonated ? 1 : 0, fi: r.fire ? 1 : 0 });
+    } catch (e) { }
+  }
+  function applyHitReport(m) {
+    const t = N.peers.get(m.v); if (!t || !t.remote || !t.int) return;
+    const changes = []; let dmg = 0;
+    for (const [id, from, to] of m.ch || []) { const mod = t.int.byId[id]; if (!mod) continue; mod.hp = to; changes.push({ m: mod, from, to }); dmg += (from - to) * 100; }
+    try { Dmg.sync(t); } catch (e) { }
+    if (m.fi) t.int.fire = { t: 0, tried: false };
+    const r = { tank: t, outcome: m.o, kind: m.k, pen: m.p, eff: m.e, shell: m.sh, zone: m.z, entry: m.en, endPt: m.ep, exit: m.ex, segs: m.sg || [], faceHit: m.fh, changes, notes: m.nt || [], detonated: !!m.dt, fire: !!m.fi, dmg: Math.round(dmg), t: performance.now() };
+    try {
+      HUD.report(r, "out"); HUD.reportOutgoing(r);
+      const O = m.o;
+      if (O === "ricochet") HUD.event("ricochet-out", m.z || "", null, true);
+      else if (O === "spall") HUD.event("spall", "Éclats", null, true);
+      else if (O === "pen" || O === "overmatch") { battleStats.damageDealt += Math.round(dmg); HUD.event("penetration", O === "overmatch" ? "Overmatch · " + (m.z || "") : m.p + " mm › " + m.e + " mm · " + (m.z || ""), null, true); if (!t.destroyed) Dmg.showXray(t, 8); }
+      else HUD.event("blocked", m.p + " mm / " + m.e + " mm · " + (m.z || ""), null, true);
+    } catch (e) { console.error("[Net] rapport d'impact :", e); }
+  }
+  { const _tsh = Tank.prototype.takeShellHit;
+    Tank.prototype.takeShellHit = function (shell, hit) {
+      const so = shell && shell.owner;
+      if (N.on && this === localTank && so && so.remote && so.netId && so.netId[0] !== "b") { N._shooter = so.netId; try { return _tsh.call(this, shell, hit); } finally { N._shooter = null; } }
+      return _tsh.call(this, shell, hit);
+    };
+    const _hr = HUD.report;
+    HUD.report = function (r) { if (N.on && N._shooter && r && r.tank === localTank) sendReport(r); return _hr.apply(HUD, arguments); };
+  }
+  N.send = send; N.find = find;
+
   /* L'hôte est parti : ce poste reprend les bots (les copies deviennent de vrais chars pilotés par l'IA) */
   function becomeHost() {
     N.host = true; note("Vous êtes maintenant l'hôte");

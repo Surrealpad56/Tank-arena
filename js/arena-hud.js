@@ -12,9 +12,9 @@ const HUD = (function () {
   let el = {}, markerPool = [], cpts = null;
 
   const KEYS = [
-    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Rapport −/+", "Q · E"], ["Frein", "Espace"],
+    ["Avancer / reculer", "W S · ↑ ↓"], ["Tourner la caisse", "A D · ← →"], ["Rapport −/+", "Q · E"], ["Frein", "Espace"], ["Éteindre un incendie (5 extincteurs)", "X"],
     ["Orienter canon et caméra", "Souris"], ["Tirer", "Clic gauche"], ["Mode visée (lunette)", "Clic droit · V"], ["Distance de caméra", "Molette"],
-    ["Obus 1 / obus 2", "1 · 2"], ["Repérage actif", "T"], ["Réparer (à l'arrêt)", "R (maintenir)"], ["Carte agrandie", "M"],
+    ["Obus 1 / obus 2", "1 · 2"], ["À pied : s'allonger · soigner (médecin)", "Z · Q"], ["Repérage actif", "T"], ["Réparer (à l'arrêt)", "R (maintenir)"], ["Carte agrandie", "M"],
     ["Pause / commandes", "Échap · H"], ...(ARENA_CFG.mode === "test" ? [["Réinitialiser l'essai", "K"]] : []), ["Verrouiller la souris", "Clic dans le jeu"]
   ];
 
@@ -267,6 +267,7 @@ const HUD = (function () {
       setLight("light-fireout", !fireOn); // vert = pas d'incendie, rouge = incendie
       const fireDot = el["light-fireout"]?.querySelector(".light-dot");
       if (fireDot) fireDot.classList.toggle("blink", fireOn);
+      { const lb = el["light-fireout"] && el["light-fireout"].querySelector(".light-label"); if (lb) { const tx = "INCENDIE ×" + I.extinguisher; if (lb.textContent !== tx) lb.textContent = tx; } }
 
       // Réparation en cours
       { const job = t._repairJob, cur = job && job.jobs[job.jobIdx];
@@ -307,7 +308,7 @@ const HUD = (function () {
 
     if (Infantry.currentWeapon && el["inf-weapon"]) el["inf-weapon"].textContent = Infantry.currentWeapon.key;
     if (Infantry.currentWeapon && el["inf-ammo"]) el["inf-ammo"].textContent = Infantry.currentWeapon.ammo + " / " + Infantry.currentWeapon.reserve;
-    if (el["inf-grenades"]) el["inf-grenades"].textContent = Infantry.grenades;
+    if (el["inf-grenades"]) el["inf-grenades"].textContent = Infantry.grenades + (Infantry.medkits ? "  ✚" + Infantry.medkits : "");
 
     if (el["inf-class"]) {
       const cls = InfantryClasses.get(Infantry.classKey);

@@ -93,7 +93,7 @@ const BotInfantry = (function () {
   }
 
   /* ───── Création / réapparition ───── */
-  const CLASS_MIX = [["rifleman", 0.46], ["assault", 0.18], ["support", 0.11], ["antitank", 0.1], ["sniper", 0.09], ["engineer", 0.06]];
+  const CLASS_MIX = [["rifleman", 0.46], ["assault", 0.18], ["support", 0.11], ["antitank", 0.1], ["sniper", 0.09], ["medic", 0.05], ["engineer", 0.03]];
   function pickClass() { let r = rnd(), a = 0; for (const [k, w] of CLASS_MIX) { a += w; if (r < a) return k; } return "rifleman"; }
   function nationFor(team) { return mixTeams[team] || "ger"; }
   function weaponFor(cls, nat) {
@@ -203,6 +203,22 @@ const BotInfantry = (function () {
     return best;
   };
   B.hurt = function (s, dmg, src) { damage(s, dmg, src || "player"); };
+  /* Médecin : soins (joueur médecin → B.nearestWounded / B.healSoldier ; médecins IA → passe automatique) */
+  B.nearestWounded = function (x, y, z, r, team) {
+    let best = null, bd = r * r;
+    for (const s of B.list) { if (s.state !== "alive" || s.team !== team || s.hp >= HP - 1) continue; const d = (s.x - x) * (s.x - x) + (s.z - z) * (s.z - z); if (d < bd) { bd = d; best = s; } }
+    return best;
+  };
+  B.healSoldier = function (s, amt) { if (s && s.state === "alive") { s.hp = Math.min(HP, s.hp + amt); puff(s.x, s.y + 1.4, s.z, 0x5fe08a, 0.6, 0.3, 0.9, 0.5, true); } };
+  let medT = 1;
+  function medicPass(dt) {
+    medT -= dt; if (medT > 0) return; medT = 1.2;
+    for (const m of B.list) {
+      if (m.cls !== "medic" || m.state !== "alive" || (m.heal || 0) > performance.now()) continue;
+      const w = B.nearestWounded(m.x, m.y, m.z, 6, m.team);
+      if (w && (w !== m || m.hp < HP * 0.5)) { B.healSoldier(w, 35); m.heal = performance.now() + 4500; }
+    }
+  }
 
   /* ───── IA ───── */
   function refreshGrid() {
@@ -414,6 +430,7 @@ const BotInfantry = (function () {
       puff(sh.x * PX + (rnd() - 0.5) * 0.2, sh.z * PX, sh.y * PX + (rnd() - 0.5) * 0.2, 0xd8d8d8, 0.5, 2.2, 1.6, 0.4, false);
       puff(sh.x * PX, sh.z * PX, sh.y * PX, 0xff9a40, 0.7, 0.2, 0.06, 0, true);
     }
+    medicPass(dt);
     updateTracers(dt); updateParts(dt);
   };
   /* positions pour la mini-carte : { x, y (px), team } des soldats vivants */
