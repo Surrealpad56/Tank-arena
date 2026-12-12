@@ -34,7 +34,7 @@ function securityHeaders(res) {
    Identité : « cid » = identifiant secret du navigateur ; « mid » = identifiant public d'un membre du salon.
    Phases : lobby (préparation) → playing (les clients ouvrent arena.html et envoient « enter »). */
 const ROOM_LIMIT = 24, OFFLINE_GRACE = 90000;
-const GAME_TYPES = new Set(["s", "shot", "dead", "resp", "bots", "chat", "ev"]);   // seuls ces types sont relayés en jeu
+const GAME_TYPES = new Set(["s", "shot", "dead", "resp", "bots", "chat", "ev", "hr", "f", "if", "ih", "ik", "ib", "hl"]);   // seuls ces types sont relayés en jeu
 const rooms = new Map(), presence = new Map();
 let roomSeq = 0, pidSeq = 0, midSeq = 0;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
@@ -154,14 +154,18 @@ setInterval(() => {                       // ménage : membres hors-ligne depuis
 }, 5000).unref();
 
 /* ───── Comptes, sauvegardes et amis ─────
-   Stockage : Upstash Redis (gratuit) si UPSTASH_REDIS_REST_URL et UPSTASH_REDIS_REST_TOKEN sont définies,
-   sinon fichier data/db.json (OK en local ; sur Render gratuit le disque est effacé à chaque redémarrage).
+   Stockage (par ordre de priorité) :
+     1. Supabase (Postgres gratuit) si SUPABASE_URL et SUPABASE_SERVICE_KEY sont définies (table « kv », voir docs/supabase.sql) ;
+     2. Upstash Redis (ancien mode, conservé) si UPSTASH_REDIS_REST_URL et UPSTASH_REDIS_REST_TOKEN sont définies ;
+     3. sinon fichier data/db.json (OK en local ; sur Render gratuit le disque est effacé à chaque redémarrage).
    Données gardées : pseudo, mot de passe HACHÉ (scrypt), liste d'amis, sauvegarde de progression. Aucun e-mail.
    Clés : ta:u:<pseudo> (compte) · ta:s:<pseudo> (sauvegarde) · ta:t:<jeton> (session, 60 jours). */
 const DATA_DIR = process.env.TA_DATA_DIR || path.join(ROOT, "data");
 const UP_URL = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, ""), UP_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+const SB_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, ""), SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
 const DB = (function () {
-  const useUp = !!(UP_URL && UP_TOKEN && typeof fetch === "function"), cache = new Map(), file = path.join(DATA_DIR, "db.json");
+  const useSb = !!(SB_URL && SB_KEY && typeof fetch === "function");
+  const useUp = !useSb && !!(UP_URL && UP_TOKEN && typeof fetch === "function"), cache = new Map(), file = path.join(DATA_DIR, "db.json");
   let fileData = null, saveT = null;
   async function up(cmd) {
     let r, j;
@@ -170,21 +174,34 @@ const DB = (function () {
     if (!r.ok || j.error) { const x = new Error("Base de données : " + (j.error || "HTTP " + r.status)); x.db = true; throw x; }
     return j.result;
   }
+  /* Supabase via l'API REST (PostgREST) : table kv(k text primary key, v text, exp timestamptz) — aucune dépendance. */
+  const sbH = extra => Object.assign({ apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" }, extra || {});
+  async function sb(method, query, body, prefer) {
+    let r, txt;
+    try { r = await fetch(SB_URL + "/rest/v1/kv" + query, { method, headers: sbH(prefer ? { Prefer: prefer } : null), body: body ? JSON.stringify(body) : undefined }); txt = await r.text(); }
+    catch (e) { const x = new Error("Base de données injoignable"); x.db = true; throw x; }
+    if (!r.ok) { let msg = ""; try { msg = JSON.parse(txt).message || ""; } catch (e) { } const x = new Error("Base de données : " + (msg || "HTTP " + r.status)); x.db = true; throw x; }
+    try { return txt ? JSON.parse(txt) : null; } catch (e) { return null; }
+  }
+  const sbGet = async k => { const rows = await sb("GET", "?select=v,exp&k=eq." + encodeURIComponent(k) + "&limit=1"); const row = rows && rows[0]; if (!row) return null; if (row.exp && Date.parse(row.exp) < Date.now()) return null; return row.v; };
+  const sbSet = (k, v, ex) => sb("POST", "?on_conflict=k", { k, v: String(v), exp: ex ? new Date(Date.now() + ex * 1000).toISOString() : null }, "resolution=merge-duplicates,return=minimal");
+  const sbDel = k => sb("DELETE", "?k=eq." + encodeURIComponent(k), null, "return=minimal");
+  if (useSb) { const purge = () => sb("DELETE", "?exp=lt." + encodeURIComponent(new Date().toISOString()), null, "return=minimal").catch(() => { }); setTimeout(purge, 15000).unref(); setInterval(purge, 6 * 3600 * 1000).unref(); }
   const loadFile = () => { if (fileData) return; try { fileData = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { fileData = {}; } };
   const writeNow = () => { if (!dirty) return; dirty = false; try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(file + ".tmp", JSON.stringify(fileData)); fs.renameSync(file + ".tmp", file); } catch (e) { console.error("[db] écriture impossible :", e.message); } };
   let dirty = false;
   const flush = () => { dirty = true; clearTimeout(saveT); saveT = setTimeout(writeNow, 300); };
-  if (!useUp) for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { writeNow(); process.exit(0); });   // arrêt (redéploiement Render, Ctrl+C) : on n'oublie aucune écriture
+  if (!useUp && !useSb) for (const sg of ["SIGTERM", "SIGINT"]) process.on(sg, () => { writeNow(); process.exit(0); });   // arrêt (redéploiement Render, Ctrl+C) : on n'oublie aucune écriture
   process.on("exit", writeNow);
   return {
-    kind: useUp ? "upstash" : "fichier",
-    async get(k, nocache) { if (!nocache && cache.has(k)) return cache.get(k); let v; if (useUp) v = await up(["GET", k]); else { loadFile(); v = fileData[k] ?? null; } if (!nocache) cache.set(k, v); return v; },
-    async set(k, v, ex, nocache) { if (!nocache) cache.set(k, v); if (useUp) await up(ex ? ["SET", k, v, "EX", ex] : ["SET", k, v]); else { loadFile(); fileData[k] = v; flush(); } },
-    async del(k) { cache.delete(k); if (useUp) await up(["DEL", k]); else { loadFile(); delete fileData[k]; flush(); } }
+    kind: useSb ? "supabase" : useUp ? "upstash" : "fichier",
+    async get(k, nocache) { if (!nocache && cache.has(k)) return cache.get(k); let v; if (useSb) v = await sbGet(k); else if (useUp) v = await up(["GET", k]); else { loadFile(); v = fileData[k] ?? null; } if (!nocache) cache.set(k, v); return v; },
+    async set(k, v, ex, nocache) { if (!nocache) cache.set(k, v); if (useSb) await sbSet(k, v, ex); else if (useUp) await up(ex ? ["SET", k, v, "EX", ex] : ["SET", k, v]); else { loadFile(); fileData[k] = v; flush(); } },
+    async del(k) { cache.delete(k); if (useSb) await sbDel(k); else if (useUp) await up(["DEL", k]); else { loadFile(); delete fileData[k]; flush(); } }
   };
 })();
-if (DB.kind === "fichier") console.log("  Comptes : stockage dans " + path.join(DATA_DIR, "db.json") + "  (pour une sauvegarde durable en ligne, voir docs/HEBERGER_GRATUITEMENT.md : Upstash)");
-else console.log("  Comptes : stockage Upstash Redis ✔");
+if (DB.kind === "fichier") console.log("  Comptes : stockage dans " + path.join(DATA_DIR, "db.json") + "  (pour une sauvegarde durable en ligne, voir docs/HEBERGER_GRATUITEMENT.md : Supabase)");
+else console.log("  Comptes : stockage " + (DB.kind === "supabase" ? "Supabase ✔" : "Upstash Redis ✔ (ancien mode : migrez vers Supabase, voir docs/)"));
 
 const NAME_RE = /^[A-Za-z0-9_-]{3,16}$/, RESERVED = new Set(["admin", "administrateur", "moderateur", "modo", "serveur", "server", "system", "systeme", "invite", "guest", "root", "anthropic", "claude"]);
 const SAVE_KEYS = /^(XP|XPEarned|SelectedTank|SelectedAmmo1|SelectedAmmo2|researchOrient|match_history|customTankDesigns|customTankActive|researched_.+|claimed_.+|camp_completed_.+|stat_.+)$/;
@@ -332,7 +349,7 @@ async function handleAcc(req, res, url) {
   if (!low) return json(res, req, 401, { error: "Session expirée : reconnectez-vous.", auth: false });
   const me = await getUser(low); if (!me) return json(res, req, 401, { error: "Compte introuvable.", auth: false });
   if (url === "/api/auth/logout" && M === "POST") { sessCache.delete(tok); await DB.del("ta:t:" + tok); return json(res, req, 200, { ok: true }); }
-  if (url === "/api/me" && M === "GET") return json(res, req, 200, { user: pubUser(me), save: me.save, storage: DB.kind, persistent: DB.kind === "upstash" });
+  if (url === "/api/me" && M === "GET") return json(res, req, 200, { user: pubUser(me), save: me.save, storage: DB.kind, persistent: DB.kind !== "fichier" });
   if (url === "/api/auth/delete" && M === "POST") {                // suppression complète du compte et de ses données
     const b = await readBody(req, 2000), pass = String(b.pass || "");
     if (limited("del:" + low, 5, 600000)) return json(res, req, 429, { error: "Trop de tentatives." });
@@ -498,7 +515,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     return res.end(JSON.stringify({ state: tunnel.state, url: tunnel.url, error: tunnel.error, kind: tunnel.kind || (findCloudflared() ? "cloudflare" : "ssh"), canControl: tunnelAuthorized(req), needKey: !TUNNEL_KEY, lan: allowed ? lanAddrs() : [], port: allowed ? PORT : null }));
   }
-  if (url === "/api/health") { const miss = missingFiles(); res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); return res.end(JSON.stringify({ ok: miss.length === 0, missing: miss, accounts: DB.kind, persistent: DB.kind === "upstash" })); }
+  if (url === "/api/health") { const miss = missingFiles(); res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); return res.end(JSON.stringify({ ok: miss.length === 0, missing: miss, accounts: DB.kind, persistent: DB.kind !== "fichier" })); }
   if (url === "/") url = "/lobby.html";
   if (req.method !== "GET" && req.method !== "HEAD") { securityHeaders(res); res.writeHead(405); return res.end(); }
   const file = path.normalize(path.join(ROOT, url));
