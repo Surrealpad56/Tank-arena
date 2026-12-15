@@ -1,16 +1,17 @@
-# TANK ARENA
+# FRONTMARK
+
 ### Simulateur de combat de chars en 3D directement dans le navigateur
 
 <p align="center">
-  **Tank Arena** est un jeu de combat de chars en 3D développé avec JavaScript et Three.js. Il propose une expérience de combat orientée simulation, avec balistique, blindage, dégâts internes, équipage, environnement dynamique et multijoueur.
+  <strong>Frontmark</strong> est un jeu de combat de chars en 3D développé avec JavaScript et Three.js. Il propose une expérience orientée simulation, avec balistique, blindage, dégâts internes, équipage, environnement dynamique et multijoueur.
 </p>
 
 <p align="center">
-  [![JavaScript](https://img.shields.io/badge/JavaScript-ES6%2B-yellow)](https://developer.mozilla.org/fr/docs/Web/JavaScript)
-  [![Three.js](https://img.shields.io/badge/Three.js-r128-black)](https://threejs.org/)
-  [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-green)](https://nodejs.org/)
-  [![Platform](https://img.shields.io/badge/Platform-Web-blue)](https://github.com/Surrealpad56/Tank-arena)
-  [![License](https://img.shields.io/badge/License-Non%20déclarée-lightgrey)](https://github.com/Surrealpad56/Tank-arena)
+  <a href="https://developer.mozilla.org/fr/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6%2B-yellow?logo=javascript&logoColor=black" alt="JavaScript"></a>
+  <a href="https://threejs.org/"><img src="https://img.shields.io/badge/Three.js-r128-black?logo=threedotjs" alt="Three.js"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D18-green?logo=nodedotjs" alt="Node.js"></a>
+  <a href="https://github.com/Surrealpad56/Tank-arena"><img src="https://img.shields.io/badge/Platform-Web-blue" alt="Platform"></a>
+  <a href="https://github.com/Surrealpad56/Tank-arena"><img src="https://img.shields.io/badge/Status-In%20development-orange" alt="Status"></a>
 </p>
 
 ---
@@ -41,11 +42,11 @@
 
 ## Présentation
 
-**Tank Arena** est un projet de simulateur de combat de chars en trois dimensions, entièrement jouable depuis un navigateur Internet.
+**Frontmark** est un projet de simulateur de combat de chars en trois dimensions, entièrement jouable depuis un navigateur Internet.
 
 Le projet cherche à proposer une expérience plus approfondie qu'un jeu de chars arcade classique, en accordant une importance particulière à la simulation des véhicules et aux mécanismes de combat.
 
-Contrairement à un système de dégâts reposant uniquement sur les points de vie, Tank Arena dispose notamment d'un système de pénétration du blindage et de simulation des composants internes des véhicules.
+Contrairement à un système de dégâts reposant uniquement sur les points de vie, Frontmark dispose notamment d'un système de pénétration du blindage et de simulation des composants internes des véhicules.
 
 Le jeu intègre également un environnement dynamique, des cartes étendues, différents modes de jeu, des adversaires contrôlés par intelligence artificielle et un système multijoueur.
 
@@ -78,7 +79,7 @@ Le jeu intègre également un environnement dynamique, des cartes étendues, dif
 
 ## Système de combat
 
-Le système de combat constitue le cœur de Tank Arena.
+Le système de combat constitue le cœur de Frontmark.
 
 Les affrontements reposent sur plusieurs mécanismes interdépendants : déplacement des véhicules, orientation de la tourelle, visée, balistique, pénétration du blindage et dégâts internes.
 
@@ -148,7 +149,7 @@ Lorsque le véhicule est à l'arrêt, la touche `R` permet de réparer différen
 
 ## Balistique et munitions
 
-Tank Arena propose plusieurs familles de projectiles, avec des comportements différents.
+Frontmark propose plusieurs familles de projectiles, avec des comportements différents.
 
 | Munition | Fonctionnement |
 |---|---|
@@ -198,7 +199,7 @@ Les arbres sont actuellement des éléments décoratifs.
 
 ## Graphismes et météo
 
-Tank Arena utilise un pipeline de rendu basé sur Three.js.
+Frontmark utilise un pipeline de rendu basé sur Three.js.
 
 L'objectif est de conserver une image lisible tout en proposant une ambiance visuelle adaptée aux différents environnements.
 
@@ -224,8 +225,6 @@ L'objectif est de conserver une image lisible tout en proposant une ambiance vis
 - Végétation regroupée en différentes variantes.
 
 ### Conditions météorologiques
-
-Les conditions disponibles comprennent :
 
 - Clair.
 - Nuageux.
@@ -261,7 +260,7 @@ Le joueur peut adapter plusieurs paramètres :
 
 ## Modes de jeu
 
-Tank Arena propose plusieurs modes de jeu.
+Frontmark propose plusieurs modes de jeu.
 
 | Mode | Description |
 |---|---|
@@ -332,7 +331,7 @@ Son activation nécessite la variable d'environnement `TA_TUNNEL_KEY`.
 
 ## Véhicules et progression
 
-Tank Arena dispose d'un catalogue de véhicules et d'un système de données partagées.
+Frontmark dispose d'un catalogue de véhicules et d'un système de données partagées.
 
 Les informations utilisées dans les menus sont notamment issues de :
 - `js/shared-data.js`
@@ -372,7 +371,6 @@ Les commandes principales sont les suivantes :
 |---|---|
 | Z / W | Avancer |
 | S | Reculer |
-| Q / A | Déplacement à gauche |
 | D | Déplacement à droite |
 | Q / E | Changer de rapport |
 | Espace | Freiner |
@@ -392,7 +390,7 @@ Les commandes principales sont les suivantes :
 
 ## Comptes et sauvegardes
 
-Tank Arena intègre un système de comptes permettant de conserver la progression.
+Frontmark intègre un système de comptes permettant de conserver la progression.
 
 ### Création d'un compte
 
@@ -507,7 +505,7 @@ http://ADRESSE-IP:3000/lobby.html
 
 ## Hébergement en ligne
 
-Tank Arena peut être hébergé sur Render.
+Frontmark peut être hébergé sur Render.
 
 ### Render
 
@@ -678,90 +676,4 @@ Cela signifie que le serveur relaie les informations, mais ne valide pas de mani
 
 Un client modifié pourrait donc falsifier certaines informations.
 
-Le multijoueur est ainsi destiné à des parties entre amis et ne constitue pas une infrastructure anti-triche compétitive.
-
-Autres limitations :
-- Les arbres sont décoratifs.
-- Le terrain est généré de manière déterministe.
-- Les jetons de session sont stockés dans `localStorage`.
-- Aucune suite de tests automatisés ni intégration continue n'est actuellement déclarée.
-
-Pour davantage d'informations, consulter [`docs/SECURITE.md`](docs/SECURITE.md).
-
----
-
-## Dépannage
-
-### Le jeu ne démarre pas
-
-Vérifier :
-- Que Node.js 18 ou supérieur est installé.
-- Que le fichier `server.js` est présent.
-- Que le port 3000 n'est pas déjà utilisé.
-
-### Les modèles 3D ne s'affichent pas
-
-Vérifier :
-- Que le dossier `models/` est présent.
-- Que les fichiers GLB sont correctement chargés.
-- Que les chemins enregistrés dans `models/models.js` sont valides.
-
-### Les comptes disparaissent après un redémarrage Render
-
-Vérifier que les deux variables Upstash sont correctement renseignées :
-
-```text
-UPSTASH_REDIS_REST_URL
-UPSTASH_REDIS_REST_TOKEN
-```
-
-Consulter ensuite `/api/health`.
-
-### Le tunnel public ne démarre pas
-
-Vérifier :
-- La présence de `TA_TUNNEL_KEY`.
-- La correspondance entre la clé définie dans le serveur et celle saisie dans le jeu.
-- La disponibilité de `cloudflared.exe` ou du service de remplacement.
-
-### Le jeu fonctionne lentement
-
-Essayer :
-- De réduire la qualité graphique.
-- De diminuer la distance d'affichage.
-- De désactiver certaines options d'ombres et d'occlusion ambiante.
-- D'activer le mode sans échec avec `?safe=1`.
-
----
-
-## Licence
-
-Aucune licence open source n'est actuellement déclarée dans ce dépôt.
-
-Le code est fourni sans garantie. La consultation du dépôt ne constitue pas une autorisation de réutilisation, de modification ou de redistribution.
-
-Pour toute demande concernant les droits d'utilisation du projet, contacter le propriétaire du dépôt.
-
----
-
-## Projet
-
-**Tank Arena** est un projet en développement.
-
-Dépôt GitHub :
-
-https://github.com/Surrealpad56/Tank-arena
-
-Les contributions, suggestions d'amélioration et signalements de problèmes peuvent être proposés via les Issues et Pull Requests du dépôt.
-
----
-
-<p align="center">
-
-  **TANK ARENA**
-
-  *A 3D tank combat simulation.*
-
-  Développé avec JavaScript, Three.js et Node.js.
-
-</p>
+Le multijoueur est ainsi destiné à des
