@@ -86,30 +86,30 @@ const TANK_MODULES =
     },
     "ammo": {
       "AP": {
-        "muzzleVelocity": 1000,
+        "muzzleVelocity": 8000,
         "mass": 3.8,
         "caliber": 500,
-        "drag": 0.34,
+        "drag": 0.01,
         "penetration": 61000,
         "damage": 8000,
         "explosion": 10.4,
         "fuze": false
       },
       "APCR": {
-        "muzzleVelocity": 1050,
+        "muzzleVelocity": 8050,
         "mass": 1.8,
         "caliber": 500,
-        "drag": 0.27,
+        "drag": 0.01,
         "penetration": 98000,
         "damage": 5200,
         "explosion": 10.2,
         "fuze": false
       },
       "HE": {
-        "muzzleVelocity": 1500,
+        "muzzleVelocity": 8500,
         "mass": 1.8,
         "caliber": 500,
-        "drag": 0.42,
+        "drag": 0.01,
         "penetration": 6000,
         "damage": 9000,
         "explosion": 10.1,
