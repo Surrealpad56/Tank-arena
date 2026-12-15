@@ -52,67 +52,67 @@ const TANK_MODULES =
 {
   "Panzer III Ausf. L": {
     "canon": true,
-    "speed": 40,
-    "reverseSpeed": -6,
+    "speed": 4000,
+    "reverseSpeed": -600,
     "crew": 5,
-    "turretRotSpeed": 15,
+    "turretRotSpeed": 15000,
     "weightTons": 22.3,
-    "reloadSec": 5.5,
+    "reloadSec": 0.1,
     "armor": {
       "hullFront": {
-        "thickness": 30,
+        "thickness": 30000,
         "angle": 15
       },
       "hullSide": {
-        "thickness": 30,
+        "thickness": 30000,
         "angle": 0
       },
       "hullRear": {
-        "thickness": 21,
+        "thickness": 21000,
         "angle": 10
       },
       "turretFront": {
-        "thickness": 30,
+        "thickness": 30000,
         "angle": 10
       },
       "turretSide": {
-        "thickness": 30,
+        "thickness": 30000,
         "angle": 0
       },
       "turretRear": {
-        "thickness": 22,
+        "thickness": 22000,
         "angle": 0
       }
     },
     "ammo": {
       "AP": {
-        "muzzleVelocity": 800,
+        "muzzleVelocity": 8000,
         "mass": 3.8,
-        "caliber": 50,
+        "caliber": 5000,
         "drag": 0.34,
-        "penetration": 61,
-        "damage": 80,
-        "explosion": 0.4,
+        "penetration": 61000,
+        "damage": 8000,
+        "explosion": 10.4,
         "fuze": false
       },
       "APCR": {
         "muzzleVelocity": 1050,
         "mass": 1.8,
-        "caliber": 50,
+        "caliber": 5000,
         "drag": 0.27,
-        "penetration": 98,
-        "damage": 52,
-        "explosion": 0.2,
+        "penetration": 98000,
+        "damage": 5200,
+        "explosion": 10.2,
         "fuze": false
       },
       "HE": {
-        "muzzleVelocity": 450,
+        "muzzleVelocity": 4500,
         "mass": 1.8,
-        "caliber": 50,
+        "caliber": 5000,
         "drag": 0.42,
-        "penetration": 6,
-        "damage": 90,
-        "explosion": 1.1,
+        "penetration": 6000,
+        "damage": 9000,
+        "explosion": 10.1,
         "fuze": false
       }
     },
