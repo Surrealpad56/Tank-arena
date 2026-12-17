@@ -12,10 +12,10 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt = v => (v === undefined || v === null || isNaN(v)) ? "" : Math.round(v * 1000) / 1000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const S = { design: null, sel: null, tool: "move", axis: null, snap: 0.05, hist: [], hi: -1, tab: "parts", dirty: false, grid: true, ref: true, wire: false, sym: true, addGrp: "hull", roll: false };
+  const S = { design: null, sel: null, tool: "move", axis: null, snap: 0.05, hist: [], hi: -1, tab: "parts", dirty: false, grid: true, ref: true, wire: false, sym: true, addGrp: "hull", roll: false, em: false, emMode: "vert", emSel: [], emSym: true };
   const pose = { tur: 0, gun: 0, rec: 0 };
   const cam = { theta: 0.75, phi: 0.32, dist: 13, t: new THREE.Vector3(0, 1.2, 0) };
-  let renderer, scene, camera, B = null, helpers = null, selBoxes = [], needRebuild = true, drag = null, lastT = 0;
+  let emGroup = null, emHandles = [], renderer, scene, camera, B = null, helpers = null, selBoxes = [], needRebuild = true, drag = null, lastT = 0;
   const ray = new THREE.Raycaster();
 
   /* ───────────── Profils de chars du jeu ───────────── */
@@ -93,7 +93,7 @@
     if (B) { scene.remove(B.root); B.mats.forEach(m => m.dispose()); }
     B = TD.build(S.design, 1); scene.add(B.root);
     B.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.wireframe = S.wire; } });
-    buildHelpers(); updateSelBoxes(); updateStats();
+    buildHelpers(); updateSelBoxes(); buildEM(); updateStats();
   }
   function buildHelpers() {
     if (helpers) { scene.remove(helpers); helpers.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
@@ -120,7 +120,11 @@
 
   /* ───────────── Sélection / pièces ───────────── */
   const selPart = () => S.design.parts.find(p => p.id === S.sel) || null;
-  function select(id) { S.sel = id; updateSelBoxes(); renderLeft(); renderRight(); }
+  function select(id) {
+    if (S.sel !== id) S.emSel = [];
+    S.sel = id; if (S.em && !isPoly(selPart())) S.em = false;
+    updateSelBoxes(); needRebuild = true; renderBars(); renderLeft(); renderRight();
+  }
   function addParts(list, grp) {
     for (const p of list) { if (grp) p.grp = grp; S.design.parts.push(p); }
     if (list.length) S.sel = list[0].id; touch(true); renderAll();
@@ -132,11 +136,13 @@
     const o = {
       box: { s: [0.7, 0.3, 0.6] }, cyl: { s: [0.4, 0.4, 0.4], params: { seg: 16, rt: 1 } }, sphere: { s: [0.5, 0.5, 0.5], params: { half: false } },
       wedge: { s: [0.9, 0.4, 0.8], params: { dir: 1 } }, prism: { s: [D.L * 0.9, 1, D.W * 0.7], p: [0, D.Ht * 0.6, 0], mirror: false, params: { pts: TD.PROFILES.classic.map(a => a.slice()), topW: 1, frontW: 1 } },
+      poly: { s: [0.9, 0.5, 0.8] },
       tracks: { p: [0, D.tH / 2, D.W / 2 - 0.3], paint: false, col: "#2a2c2e", params: { len: D.L * 0.9, h: D.tH, w: 0.55, wr: D.tH * 0.36, nw: 6, fender: true, skirt: false } },
       gun: { paint: false, col: "#4a4e52", metal: 0.55, rough: 0.5, grp: "gun", p: [0, 0, 0], params: { len: D.gl, r: Math.max(0.04, D.gr), brake: "single", evac: false, sleeve: false, taper: 0.88 } }
     }[type];
     const part = TD.part(Object.assign(base, o, { params: Object.assign({}, base.params, o.params) }));
     if (o.p) part.p = o.p.slice(); if (o.s) part.s = o.s.slice();
+    if (type === "poly") { const r = TD.polyFrom({ type: "box", s: part.s, params: {} }); part.s = [1, 1, 1]; part.params = { V: r.V, F: r.F }; }
     addParts([part]);
   }
   function duplicate(id) {
@@ -155,6 +161,11 @@
   const isIn = (o, root) => { for (let n = o; n; n = n.parent) if (n === root) return true; return false; };
   function onDown(e) {
     $("#cv").setPointerCapture(e.pointerId);
+    if (S.em && e.button === 0 && emMesh()) {
+      const hi = emPick(e);
+      if (hi >= 0) { emStart(e, hi); return; }
+      drag = { x: e.clientX, y: e.clientY, btn: 0, moved: false, hit: pick(e), mode: "orbit", emBlank: true }; return;
+    }
     const h = e.button === 0 ? pick(e) : null;
     drag = { x: e.clientX, y: e.clientY, btn: e.button, moved: false, hit: h, mode: e.button === 0 ? "orbit" : "pan" };
     const part = selPart();
@@ -172,6 +183,7 @@
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    if (drag.mode === "em") { if (drag.moved) emMove(e); return; }
     if (drag.mode === "orbit") { cam.theta -= (e.clientX - drag.x) * 0.0085; cam.phi = clamp(cam.phi + (e.clientY - drag.y) * 0.0065, -0.2, 1.52); drag.x = e.clientX; drag.y = e.clientY; return; }
     if (drag.mode === "pan") {
       const f = cam.dist * 0.0017, right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
@@ -197,10 +209,102 @@
   }
   function onUp() {
     if (!drag) return;
-    if (drag.mode === "orbit" && !drag.moved) { const id = drag.hit ? drag.hit.object.userData.partId : null; select(id); }
+    if (drag.mode === "em") { if (drag.moved) { touch(true); renderRight(); } }
+    else if (drag.emBlank && !drag.moved) { const id = drag.hit ? drag.hit.object.userData.partId : null; if (id && id !== S.sel) select(id); else { S.emSel = []; buildEM(); } }
+    else if (drag.mode === "orbit" && !drag.moved) { const id = drag.hit ? drag.hit.object.userData.partId : null; select(id); }
     else if (["move", "rotate", "scale"].includes(drag.mode) && drag.moved) { touch(true); renderRight(); }
     drag = null;
   }
+
+  /* ───────────── Édition de forme : sommets, arêtes, faces ─────────────
+     Une pièce « maillage libre » (type poly) est une liste de sommets V et de faces F (voir tank-designs.js).
+     En mode forme (Tab) on voit des poignées : sommets, milieux d'arêtes ou centres de faces selon le sous-mode (1 / 2 / 3).
+     Un glisser déplace les sommets concernés : sommet = 1 point, arête = ses 2 extrémités, face = tous ses sommets.
+     Face : déplacée le long de sa normale (Alt = libre) ; X / Y / Z verrouille un axe ; Maj + clic ajoute à la sélection. */
+  const isPoly = p => !!p && p.type === "poly" && p.params && Array.isArray(p.params.V) && Array.isArray(p.params.F);
+  const emMesh = () => { const p = selPart(); if (!isPoly(p) || !B || !B.byId[p.id] || !B.byId[p.id][0]) return null; return B.byId[p.id][0].children[0] || null; };
+  const isSymZ = V => V.every(a => V.some(b => Math.abs(a[0] - b[0]) < 1e-3 && Math.abs(a[1] - b[1]) < 1e-3 && Math.abs(a[2] + b[2]) < 1e-3));
+  let _dotTex = null;
+  const dotTex = () => { if (_dotTex) return _dotTex; const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); x.beginPath(); x.arc(16, 16, 13, 0, 6.3); x.fillStyle = "#fff"; x.fill(); x.lineWidth = 3; x.strokeStyle = "rgba(0,0,0,.85)"; x.stroke(); return (_dotTex = new THREE.CanvasTexture(c)); };
+  function emDispose() { if (emGroup) { scene.remove(emGroup); emGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); emGroup = null; } emHandles = []; }
+  function buildEM() {
+    emDispose();
+    const p = selPart(), m = emMesh(); if (!S.em || !m) return;
+    m.updateWorldMatrix(true, false);
+    const V = p.params.V, F = p.params.F.filter(f => Array.isArray(f) && f.length >= 3 && f.every(i => V[i]));
+    const W = V.map(a => new THREE.Vector3(+a[0] || 0, +a[1] || 0, +a[2] || 0).applyMatrix4(m.matrixWorld));
+    const seen = new Set(), edges = [];
+    for (const f of F) for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length], k = a < b ? a + "-" + b : b + "-" + a; if (!seen.has(k)) { seen.add(k); edges.push([a, b]); } }
+    if (S.emMode === "vert") emHandles = W.map((w, i) => ({ pos: w, vs: [i] }));
+    else if (S.emMode === "edge") emHandles = edges.map(([a, b]) => ({ pos: W[a].clone().add(W[b]).multiplyScalar(0.5), vs: [a, b] }));
+    else emHandles = F.map(f => {
+      const vs = [...new Set(f)], c = new THREE.Vector3(); vs.forEach(i => c.add(W[i])); c.multiplyScalar(1 / vs.length);
+      const n = newellV(f.map(i => W[i])); return { pos: c, vs, n, face: f };
+    });
+    S.emSel = S.emSel.filter(i => i < emHandles.length);
+    emGroup = new THREE.Group();
+    const seg = (pairs, col, op, order) => { const a = []; for (const [i, j] of pairs) a.push(W[i].x, W[i].y, W[i].z, W[j].x, W[j].y, W[j].z); const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(a, 3)); const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false })); l.renderOrder = order; emGroup.add(l); };
+    seg(edges, 0xffb000, 0.5, 997);
+    const hot = []; for (const hi of S.emSel) { const h = emHandles[hi]; if (!h) continue; if (h.face) h.face.forEach((a, i) => hot.push([a, h.face[(i + 1) % h.face.length]])); else if (h.vs.length === 2) hot.push(h.vs); }
+    if (hot.length) seg(hot, 0xffffff, 1, 998);
+    const pos = [], col = [], c0 = new THREE.Color(S.emMode === "vert" ? 0xdfe8ee : S.emMode === "edge" ? 0x7fd0ff : 0x9be08a), c1 = new THREE.Color(0xffb000);
+    emHandles.forEach((h, i) => { pos.push(h.pos.x, h.pos.y, h.pos.z); const c = S.emSel.includes(i) ? c1 : c0; col.push(c.r, c.g, c.b); });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: S.emMode === "face" ? 16 : 13, sizeAttenuation: false, vertexColors: true, map: dotTex(), alphaTest: 0.4, transparent: true, depthTest: false })); pts.renderOrder = 1000; emGroup.add(pts);
+    scene.add(emGroup);
+  }
+  function newellV(P) { let n = new THREE.Vector3(); for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; n.x += (a.y - b.y) * (a.z + b.z); n.y += (a.z - b.z) * (a.x + b.x); n.z += (a.x - b.x) * (a.y + b.y); } return n.normalize(); }
+  function emPick(e) {
+    const r = $("#cv").getBoundingClientRect(), v = new THREE.Vector3(); let best = -1, bd = 20 * 20;
+    emHandles.forEach((h, i) => { v.copy(h.pos).project(camera); if (v.z > 1) return; const sx = (v.x * 0.5 + 0.5) * r.width + r.left, sy = (-v.y * 0.5 + 0.5) * r.height + r.top, d = (sx - e.clientX) ** 2 + (sy - e.clientY) ** 2; if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  /* position le long d'une droite (origine o, direction u) la plus proche du rayon de la souris : permet un glisser précis sur un axe */
+  function lineParam(o, u, e) {
+    ray.setFromCamera(ndc(e), camera); const r = ray.ray.direction, w0 = o.clone().sub(ray.ray.origin), b = u.dot(r), d = u.dot(w0), ee = r.dot(w0), den = 1 - b * b;
+    if (den < 1e-4) return null; return (b * ee - d) / den;
+  }
+  function emStart(e, hi) {
+    const p = selPart(), m = emMesh(), h = emHandles[hi];
+    if (e.shiftKey) { const k = S.emSel.indexOf(hi); if (k >= 0) { S.emSel.splice(k, 1); buildEM(); drag = null; return; } S.emSel.push(hi); }
+    else if (!S.emSel.includes(hi)) S.emSel = [hi];
+    pose.tur = 0; pose.gun = 0; $("#p-tur").value = 0; $("#p-gun").value = 0;
+    const sel = S.emSel.map(i => emHandles[i]), vs = [...new Set(sel.flatMap(x => x.vs))], V0 = p.params.V.map(a => a.slice());
+    let dir = null;
+    if (S.axis) dir = AXV[S.axis].clone(); else if (S.emMode === "face" && sel.length === 1 && sel[0].n && !e.altKey) dir = sel[0].n.clone();
+    const cp = {};
+    if (S.emSym) for (const i of vs) { const a = V0[i]; const j = V0.findIndex(b => Math.abs(a[0] - b[0]) < 1e-3 && Math.abs(a[1] - b[1]) < 1e-3 && Math.abs(a[2] + b[2]) < 1e-3); if (j >= 0) cp[i] = j; }
+    const p0 = h.pos.clone(), n = camera.getWorldDirection(new THREE.Vector3());
+    drag = { mode: "em", x: e.clientX, y: e.clientY, moved: false, vs, V0, p0, dir, cp, s0: dir ? (lineParam(p0, dir, e) || 0) : 0, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, p0), inv: new THREE.Matrix4().copy(m.matrixWorld).invert() };
+    buildEM();
+  }
+  function emMove(e) {
+    const p = selPart(); if (!isPoly(p)) return;
+    let d;
+    if (drag.dir) { const t = lineParam(drag.p0, drag.dir, e); if (t === null) return; d = drag.dir.clone().multiplyScalar(t - drag.s0); }
+    else { ray.setFromCamera(ndc(e), camera); const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(drag.plane, pt)) return; d = pt.sub(drag.p0); }
+    const a = drag.p0.clone().applyMatrix4(drag.inv), b = drag.p0.clone().add(d).applyMatrix4(drag.inv), D = [b.x - a.x, b.y - a.y, b.z - a.z], V = p.params.V;
+    const R = v => Math.round(snapV(v) * 1000) / 1000;
+    for (const i of drag.vs) {
+      const v0 = drag.V0[i], j = drag.cp[i];
+      V[i] = [R(v0[0] + D[0]), R(v0[1] + D[1]), j === i ? v0[2] : R(v0[2] + D[2])];
+      if (j !== undefined && j !== i && !drag.vs.includes(j)) V[j] = [V[i][0], V[i][1], -V[i][2]];
+    }
+    needRebuild = true; S.dirty = true;
+  }
+  function emToggle(on) {
+    const p = selPart(); if (on === undefined) on = !S.em;
+    if (on) {
+      if (!p) { toast("Sélectionnez d'abord une pièce"); return; }
+      if (!isPoly(p)) {
+        if (!TD.CONVERTIBLE.includes(p.type)) { toast("« " + (TD.TYPES[p.type] || p.type) + " » se dimensionne avec Taille et Échelle (S)"); return; }
+        TD.toPoly(p); touch(true); toast("Converti en maillage libre (Ctrl+Z pour annuler) : déplacez sommets, arêtes ou faces");
+      }
+      S.emSym = isSymZ(p.params.V); pose.tur = 0; pose.gun = 0; $("#p-tur").value = 0; $("#p-gun").value = 0;
+    }
+    S.em = on; S.emSel = []; needRebuild = true; renderBars(); renderRight();
+  }
+  function emSetMode(m) { S.emMode = m; S.emSel = []; needRebuild = true; renderBars(); }
 
   /* ───────────── Champs de l'inspecteur ───────────── */
   const getPath = (o, path) => path.split(".").reduce((a, k) => a == null ? a : a[k], o);
@@ -271,7 +375,7 @@
   /* ───────────── Inspecteur ───────────── */
   function renderRight() {
     const el = $("#rbody"), p = selPart();
-    if (!p) { el.innerHTML = `<h4>Aucune sélection</h4><div class="muted">Cliquez une pièce du char pour la modifier.<br><br><b>Souris</b><br>• Clic gauche : sélectionner<br>• Glisser sur la pièce choisie : la déplacer<br>• Glisser ailleurs : tourner autour du char<br>• Clic droit / molette cliquée : déplacer la vue<br>• Molette : zoom<br><br><b>Clavier</b><br>G / R / S : déplacer, pivoter, échelle<br>X / Y / Z : verrouiller un axe<br>Flèches : pousser la pièce (Maj = ×10)<br>Ctrl+D dupliquer · Suppr effacer<br>Ctrl+Z / Ctrl+Y annuler / rétablir<br>Ctrl+S enregistrer · F cadrer</div>`; return; }
+    if (!p) { el.innerHTML = `<h4>Aucune sélection</h4><div class="muted">Cliquez une pièce du char pour la modifier.<br><br><b>Souris</b><br>• Clic gauche : sélectionner<br>• Glisser sur la pièce choisie : la déplacer<br>• Glisser ailleurs : tourner autour du char<br>• Clic droit / molette cliquée : déplacer la vue<br>• Molette : zoom<br><br><b>Clavier</b><br>G / R / S : déplacer, pivoter, échelle<br>X / Y / Z : verrouiller un axe<br>Flèches : pousser la pièce (Maj = ×10)<br>Tab : modifier sommets / arêtes / faces<br>Ctrl+D dupliquer · Suppr effacer<br>Ctrl+Z / Ctrl+Y annuler / rétablir<br>Ctrl+S enregistrer · F cadrer</div>`; return; }
     const P = p.params || (p.params = {});
     if (!p.arr) p.arr = [1, 0, 0, 0];
     if (p.type === "box" && !P.taper) P.taper = [1, 1]; if (p.type === "box" && P.skew === undefined) P.skew = 0;
@@ -280,13 +384,15 @@
     if (p.type === "gun") { if (P.taper === undefined) P.taper = 0.85; if (!P.brake) P.brake = "none"; }
     let h = `<h4>${esc(TD.TYPES[p.type] || p.type)}</h4><label class="f"><span>Nom</span><input type="text" data-path="name" value="${esc(p.name)}"></label>${fsel("Groupe", "grp", Object.entries(TD.GROUPS))}`;
     h += `<h4>Transformation</h4>${f3("Position", "p", 0.01)}${f3("Rotation °", "r", 1)}`;
-    if (["box", "cyl", "sphere", "wedge", "prism"].includes(p.type)) h += f3("Taille", "s", 0.01);
+    if (["box", "cyl", "sphere", "wedge", "prism", "poly"].includes(p.type)) h += f3("Taille", "s", 0.01);
     h += `<h4>Forme</h4>`;
+    if (isPoly(p)) h += `<div class="muted" style="margin-bottom:6px">Maillage libre : ${p.params.V.length} sommets · ${p.params.F.length} faces. En mode forme, glissez un sommet, une arête ou une face pour dimensionner la pièce.</div><div class="btnrow"><button class="btn sm ${S.em ? "primary" : ""}" data-a="em">${S.em ? "Quitter le mode forme" : "Modifier sommets / arêtes / faces (Tab)"}</button></div>`;
+    else if (TD.CONVERTIBLE.includes(p.type)) h += `<div class="btnrow"><button class="btn sm primary" data-a="em">Modifier sommets / arêtes / faces</button></div><div class="muted" style="margin:4px 0 8px">Convertit la pièce en maillage libre (même aspect) : chaque sommet, arête et face se déplace à la souris. Ctrl+Z annule.</div>`;
     if (p.type === "box") h += fnum("Rétrécir haut X", "params.taper.0", 0.01, 0.2, 1.6) + fnum("Rétrécir haut Z", "params.taper.1", 0.01, 0.2, 1.6) + fnum("Inclinaison haut", "params.skew", 0.01, -0.5, 0.5);
     if (p.type === "cyl") h += fnum("Facettes", "params.seg", 1, 3, 40) + fnum("Rayon haut ×", "params.rt", 0.01, 0, 1.6);
     if (p.type === "sphere") h += fchk("Demi-sphère (dôme)", "params.half");
     if (p.type === "wedge") h += fsel("Pente vers", "params.dir", [[1, "l'avant (haut devant)"], [-1, "l'arrière (haut derrière)"]], true);
-    if (p.type === "prism") h += fnum("Rétrécir le haut", "params.topW", 0.01, 0.3, 1.2) + fnum("Rétrécir l'avant", "params.frontW", 0.01, 0.3, 1.2) + `<div class="muted" style="margin:6px 0 3px">Profil de côté (avant à droite) · glisser un point · double-clic : ajouter · Maj+clic : supprimer</div><canvas id="prof" width="296" height="130"></canvas>${fsel("Profil prêt à l'emploi", "_prof", [["", "— choisir —"], ...Object.keys(TD.PROFILES).map(k => [k, { classic: "Classique", sloped: "Profilé (glacis long)", boxy: "Cubique (lourd)", modern: "Moderne" }[k]])])}`;
+    if (p.type === "prism") h += fnum("Rétrécir le haut", "params.topW", 0.01, 0.3, 1.2) + fnum("Rétrécir l'avant", "params.frontW", 0.01, 0.3, 1.2) + `<div class="muted" style="margin:6px 0 3px">Ancien éditeur de profil (préférez « Modifier sommets / arêtes / faces ») · glisser un point · double-clic : ajouter · Maj+clic : supprimer</div><canvas id="prof" width="296" height="130"></canvas>${fsel("Profil prêt à l'emploi", "_prof", [["", "— choisir —"], ...Object.keys(TD.PROFILES).map(k => [k, { classic: "Classique", sloped: "Profilé (glacis long)", boxy: "Cubique (lourd)", modern: "Moderne" }[k]])])}`;
     if (p.type === "tracks") h += fnum("Longueur", "params.len", 0.05, 1) + fnum("Hauteur", "params.h", 0.05, 0.3) + fnum("Largeur", "params.w", 0.01, 0.15) + fnum("Rayon galets", "params.wr", 0.01, 0.1) + fnum("Nb galets", "params.nw", 1, 2, 14) + fchk("Garde-boue", "params.fender") + fchk("Jupe latérale", "params.skirt") + `<div class="muted">Toujours symétrique. Position Z = écart au centre.</div>`;
     if (p.type === "gun") h += fnum("Longueur", "params.len", 0.05, 0.5) + fnum("Rayon", "params.r", 0.005, 0.02) + fnum("Effilement", "params.taper", 0.01, 0.4, 1.2) + fsel("Frein de bouche", "params.brake", [["none", "Aucun"], ["muzzle", "Embout simple"], ["single", "Simple chambre"], ["double", "Double chambre"], ["tbrake", "En T (Patton)"], ["slotted", "À fentes"]]) + fchk("Évacuateur de fumées", "params.evac") + fchk("Manchon thermique", "params.sleeve");
     h += `<h4>Matière</h4>`;
@@ -335,7 +441,9 @@
     $("#views").innerHTML = Object.keys(VIEWS).map(k => `<button data-a="view" data-v="${k}">${k}</button>`).join("") + `<button data-a="frame" title="Cadrer (F)">Cadrer</button>`;
     $("#toggles").innerHTML = [["grid", "Grille"], ["ref", "Gabarit"], ["wire", "Fil de fer"]].map(([k, l]) => `<button class="${S[k] ? "on" : ""}" data-a="tog" data-v="${k}">${l}</button>`).join("");
     $("#tools").innerHTML = [["move", "Déplacer", "G"], ["rotate", "Pivoter", "R"], ["scale", "Échelle", "S"]].map(([k, l, key]) => `<button class="${S.tool === k ? "on" : ""}" data-a="tool" data-v="${k}" title="Touche ${key}">${l}</button>`).join("");
+    $("#tools").innerHTML += `<button class="${S.em ? "on" : ""}" data-a="em" title="Touche Tab : déplacer sommets, arêtes, faces">Forme</button>` + (S.em ? [["vert", "Sommets", 1], ["edge", "Arêtes", 2], ["face", "Faces", 3]].map(([k, l, n]) => `<button class="${S.emMode === k ? "on" : ""}" data-a="emmode" data-v="${k}" title="Touche ${n}">${l}</button>`).join("") + `<button class="${S.emSym ? "on" : ""}" data-a="emsym" title="Déplace aussi le sommet symétrique (gauche/droite)">Sym. Z</button>` : "");
     $("#axes").innerHTML = `<span>Axe</span>` + ["x", "y", "z"].map(a => `<button class="${S.axis === a ? "on" : ""}" data-a="axis" data-v="${a}">${a.toUpperCase()}</button>`).join("") + `<button class="${!S.axis ? "on" : ""}" data-a="axis" data-v="">libre</button>`;
+    if (S.em) { $("#hint").textContent = "Mode forme : cliquez un point puis glissez pour le déplacer · Maj + clic : sélection multiple · " + { vert: "sommet", edge: "arête (2 sommets)", face: "face (suit sa normale, Alt = libre)" }[S.emMode] + (S.axis ? " · axe " + S.axis.toUpperCase() + " verrouillé" : " · X / Y / Z : verrouiller un axe") + " · 1 / 2 / 3 : sommets, arêtes, faces · Tab : quitter"; return; }
     $("#hint").textContent = "Clic : sélectionner · Glisser la pièce choisie : " + { move: "déplacer", rotate: "pivoter", scale: "redimensionner" }[S.tool] + (S.axis ? " sur l'axe " + S.axis.toUpperCase() : "") + " · Glisser le fond : orbiter · Clic droit : déplacer la vue · Molette : zoom";
   }
 
@@ -347,7 +455,7 @@
     lib: d => { const it = TD.LIB.find(x => x.id === d.v); addParts(it.make(dims())); toast(it.n + " ajouté"); },
     view: d => { cam.theta = VIEWS[d.v][0]; cam.phi = VIEWS[d.v][1]; }, frame: () => frame(),
     tog: d => { S[d.v] = !S[d.v]; if (d.v === "wire") needRebuild = true; else buildHelpers(); renderBars(); },
-    tool: d => { S.tool = d.v; renderBars(); }, axis: d => { S.axis = d.v || null; renderBars(); },
+    tool: d => { S.tool = d.v; renderBars(); }, em: () => emToggle(), emmode: d => emSetMode(d.v), emsym: () => { S.emSym = !S.emSym; renderBars(); }, axis: d => { S.axis = d.v || null; renderBars(); },
     pal: d => { const c = TD.PALETTES[+d.v]; Object.assign(S.design.paint, { c1: c.c1, c2: c.c2, c3: c.c3 }); touch(true); renderLeft(); },
     seed: () => { S.design.paint.seed = (Math.random() * 9999) | 0; if (S.design.paint.camo === "none") S.design.paint.camo = "woodland"; touch(true); renderLeft(); },
     zero: d => { const p = selPart(); p.p[2] = 0; touch(true); renderRight(); }, rot0: d => { const p = selPart(); p.r = [0, 0, 0]; touch(true); renderRight(); },
@@ -423,12 +531,15 @@
     if (ctrl && e.code === "KeyY") { e.preventDefault(); restore(S.hi + 1); return; }
     if (ctrl && e.code === "KeyD") { e.preventDefault(); if (S.sel) duplicate(S.sel); return; }
     const k = e.code, p = selPart();
+    if (k === "Tab") { e.preventDefault(); emToggle(); return; }
+    if (S.em && !ctrl && (k === "Digit1" || k === "Digit2" || k === "Digit3")) { emSetMode({ Digit1: "vert", Digit2: "edge", Digit3: "face" }[k]); return; }
+    if (S.em && k === "Escape") { emToggle(false); return; }
     if (k === "KeyG") { S.tool = "move"; renderBars(); } else if (k === "KeyR") { S.tool = "rotate"; renderBars(); } else if (k === "KeyS" && !ctrl) { S.tool = "scale"; renderBars(); }
     else if (k === "KeyX" || k === "KeyY" || k === "KeyZ") { const a = k.slice(3).toLowerCase(); S.axis = S.axis === a ? null : a; renderBars(); }
     else if (k === "Escape") { S.axis = null; select(null); renderBars(); }
     else if (k === "KeyF") frame();
     else if (k === "Delete" || k === "Backspace") { if (S.sel) { e.preventDefault(); remove(S.sel); } }
-    else if (p && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(k)) {
+    else if (p && !S.em && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(k)) {
       e.preventDefault(); const st = (S.snap > 0 ? S.snap : 0.02) * (e.shiftKey ? 10 : 1);
       if (k === "ArrowRight") p.p[0] += st; else if (k === "ArrowLeft") p.p[0] -= st; else if (k === "ArrowUp") p.p[2] -= st; else if (k === "ArrowDown") p.p[2] += st; else if (k === "PageUp") p.p[1] += st; else p.p[1] -= st;
       p.p = p.p.map(v => Math.round(v * 1000) / 1000); touch(true); renderRight();
@@ -437,7 +548,7 @@
   window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
   /* ───────────── Initialisation de l'interface ───────────── */
-  function renderAll() { renderBars(); renderLeft(); renderRight(); $("#dname").value = S.design.name; updateTitle(); }
+  function renderAll() { if (S.em && !isPoly(selPart())) S.em = false; renderBars(); renderLeft(); renderRight(); $("#dname").value = S.design.name; updateTitle(); }
   function initUI() {
     delegate($("#left")); delegate($("#right")); delegate($("#vp"));
     document.addEventListener("input", e => { const el = e.target; if (el.dataset && el.dataset.path && !el.dataset.noinput) applyField(el, false); });
@@ -458,6 +569,7 @@
     document.addEventListener("pointerup", () => { if (!sc) return; sc.inp.dispatchEvent(new Event("change", { bubbles: true })); sc = null; });
   }
 
+  window.Atelier = { state: S, handles: () => emHandles, screen: i => { const r = $("#cv").getBoundingClientRect(), v = emHandles[i].pos.clone().project(camera); return { x: (v.x * 0.5 + 0.5) * r.width + r.left, y: (-v.y * 0.5 + 0.5) * r.height + r.top }; } };
   window.addEventListener("DOMContentLoaded", () => {
     initUI(); initScene();
     const q = new URLSearchParams(location.search); let d = null;

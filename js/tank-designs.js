@@ -115,6 +115,80 @@
       g.computeVertexNormals(); return g;
     });
   }
+  /* Maillage libre (type « poly ») : sommets V = [[x,y,z]…] en mètres dans le repère de la pièce, faces F = listes d'indices
+     vus dans le sens trigonométrique depuis l'EXTÉRIEUR. Une face peut avoir 3 sommets ou plus ; elle est découpée en triangles
+     (le plan moyen de la face est utilisé, donc une face un peu gauchie reste affichable). Pièce en miroir : z inversé, ordre inversé. */
+  function newell(p) {
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1]); }
+    return [nx, ny, nz];
+  }
+  function triFace(p) {
+    if (p.length < 3) return [];
+    if (p.length === 3) return [[0, 1, 2]];
+    const n = newell(p), ax = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : (Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2);
+    let tris = [];
+    if (Math.hypot(n[0], n[1], n[2]) > 1e-9) {
+      const k = ax === 0 ? [1, 2] : ax === 1 ? [2, 0] : [0, 1];
+      try { tris = THREE.ShapeUtils.triangulateShape(p.map(a => new THREE.Vector2(a[k[0]], a[k[1]])), []); } catch (e) { tris = []; }
+    }
+    if (!tris.length) for (let i = 1; i < p.length - 1; i++) tris.push([0, i, i + 1]);
+    return tris.map(t => {                                    // chaque triangle est orienté comme la face (normale de Newell)
+      const a = p[t[0]], b = p[t[1]], c = p[t[2]], u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const cx = u[1] * v[2] - u[2] * v[1], cy = u[2] * v[0] - u[0] * v[2], cz = u[0] * v[1] - u[1] * v[0];
+      return (cx * n[0] + cy * n[1] + cz * n[2]) < 0 ? [t[0], t[2], t[1]] : t;
+    });
+  }
+  function geoPoly(P, mirror) {
+    const V = Array.isArray(P.V) ? P.V : [], F = Array.isArray(P.F) ? P.F : [];
+    return cached("ply|" + (mirror ? 1 : 0) + "|" + JSON.stringify(V) + "|" + JSON.stringify(F), () => {
+      const num = x => Number.isFinite(+x) ? +x : 0, vv = i => { const a = V[i]; return Array.isArray(a) ? [num(a[0]), num(a[1]), mirror ? -num(a[2]) : num(a[2])] : [0, 0, 0]; };
+      const pos = [], uv = [];
+      for (const f0 of F) {
+        if (!Array.isArray(f0) || f0.length < 3 || f0.length > 64) continue;
+        const f = mirror ? f0.slice().reverse() : f0, p = f.map(vv);
+        for (const t of triFace(p)) {
+          const a = p[t[0]], b = p[t[1]], c = p[t[2]], n = newell([a, b, c]);
+          const ax = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : (Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2), k = ax === 0 ? [1, 2] : ax === 1 ? [0, 2] : [0, 1];
+          for (const q of [a, b, c]) { pos.push(q[0], q[1], q[2]); uv.push(q[k[0]], q[k[1]]); }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals(); return g;
+    });
+  }
+  /* Convertit les formes paramétriques en maillage libre : même volume, mais chaque sommet devient déplaçable.
+     Renvoie { V, F } avec la taille (part.s) déjà appliquée aux sommets (la pièce passe alors à s = [1,1,1]). */
+  function extrudeMesh(pts, zOf) {
+    const n = pts.length; let area = 0;
+    for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+    const order = pts.map((_, i) => i); if (area < 0) order.reverse();
+    const P2 = order.map(i => pts[i]), Z = order.map(i => zOf(i));
+    const V = [...P2.map((a, i) => [a[0], a[1], -Z[i]]), ...P2.map((a, i) => [a[0], a[1], Z[i]])], F = [];
+    F.push([...Array(n).keys()].map(i => n + i), [...Array(n).keys()].reverse());
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; F.push([i, j, n + j, n + i]); }
+    return { V, F };
+  }
+  TD.polyFrom = function (part) {
+    const P = part.params || {}, s = part.s || [1, 1, 1], type = part.type;
+    let r;
+    if (type === "wedge") {
+      const dir = P.dir === -1 ? -1 : 1;
+      r = extrudeMesh([[-0.5, -0.5], [0.5, -0.5], [dir > 0 ? 0.5 : -0.5, 0.5]], () => 0.5);
+    } else if (type === "prism") {
+      const pts = P.pts && P.pts.length >= 3 ? P.pts : TD.DEF_PROFILE, tw = P.topW === undefined ? 1 : P.topW, fw = P.frontW === undefined ? 1 : P.frontW;
+      r = extrudeMesh(pts.map(a => [a[0] - 0.5, a[1] - 0.5]), i => 0.5 * (1 - (1 - tw) * pts[i][1]) * (1 - (1 - fw) * pts[i][0]));
+    } else {                                                   // boîte (et tout le reste : on part d'un cube)
+      const t = P.taper || [1, 1], sk = P.skew || 0, V = [];
+      for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) for (const x of [-0.5, 0.5]) V.push(y > 0 ? [x * t[0] + sk, y, z * t[1]] : [x, y, z]);
+      r = { V, F: [[1, 5, 7, 3], [0, 2, 6, 4], [4, 6, 7, 5], [0, 1, 3, 2], [2, 3, 7, 6], [0, 4, 5, 1]] };
+    }
+    const R = v => Math.round(v * 10000) / 10000;
+    return { V: r.V.map(a => [R(a[0] * s[0]), R(a[1] * s[1]), R(a[2] * s[2])]), F: r.F };
+  };
+  TD.CONVERTIBLE = ["box", "wedge", "prism"];
+  TD.toPoly = function (part) { const r = TD.polyFrom(part); part.type = "poly"; part.s = [1, 1, 1]; part.params = { V: r.V, F: r.F }; return part; };
   const mesh = (geo, mat, sc, pos, rot) => { const m = new THREE.Mesh(geo, mat); if (sc) m.scale.set(sc[0], sc[1], sc[2]); if (pos) m.position.set(pos[0], pos[1], pos[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); m.castShadow = true; m.receiveShadow = true; return m; };
 
   /* Canon : tube + manchon, évent, frein de bouche */
@@ -160,7 +234,7 @@
   }
 
   /* Construit l'objet 3D d'une pièce (hors transformation globale) */
-  function partObject(part, mats, partMat) {
+  function partObject(part, mats, partMat, mirror) {
     const P = part.params || {}, s = part.s || [1, 1, 1], g = new THREE.Group();
     const one = () => {
       switch (part.type) {
@@ -169,6 +243,7 @@
         case "sphere": return mesh(geoSphere(P), partMat, s);
         case "wedge": return mesh(geoWedge(P), partMat, s);
         case "prism": return mesh(geoPrism(P), partMat, s);
+        case "poly": return mesh(geoPoly(P, !!mirror), partMat, s);
         case "gun": return gunObj(P, partMat);
         case "tracks": return tracksObj(P, mats, part.paint);
         default: return mesh(geoBox({}), partMat, s);
@@ -215,7 +290,7 @@
       };
       const base = place(partObject(part, mats, partMat), false); host[part.grp || "hull"].add(base);
       const list = [base];
-      if (part.mirror || part.type === "tracks") { const o2 = place(partObject(part, mats, partMat), true); host[part.grp || "hull"].add(o2); list.push(o2); }
+      if (part.mirror || part.type === "tracks") { const o2 = place(partObject(part, mats, partMat, true), true); host[part.grp || "hull"].add(o2); list.push(o2); }
       byId[part.id] = list;
     }
     return { root, hull, turretPivot, gunPivot, barrel, muzzle, gunMeshes, turretMeshes, byId, k, mats: [...M.values()] };
@@ -241,7 +316,7 @@
   /* ───────────── Pièces : fabrique ───────────── */
   TD.part = o => Object.assign({ id: "p" + Math.random().toString(36).slice(2, 8), name: "Pièce", grp: "hull", type: "box", p: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1], col: "#4a4d50", paint: true, metal: 0.12, rough: 0.85, mirror: false, arr: [1, 0, 0, 0], params: {} }, o);
   const DARK = { paint: false, col: "#2a2c2e", metal: 0.4, rough: 0.6 }, STEEL = { paint: false, col: "#4a4e52", metal: 0.55, rough: 0.5 }, WOOD = { paint: false, col: "#6b5230", metal: 0.02, rough: 0.9 };
-  TD.TYPES = { box: "Boîte", cyl: "Cylindre / cône", sphere: "Sphère / dôme", wedge: "Coin", prism: "Profil de caisse", tracks: "Train de roulement", gun: "Canon" };
+  TD.TYPES = { box: "Boîte", cyl: "Cylindre / cône", sphere: "Sphère / dôme", wedge: "Coin", prism: "Profil de caisse", poly: "Maillage libre", tracks: "Train de roulement", gun: "Canon" };
   TD.GROUPS = { hull: "Caisse", turret: "Tourelle", gun: "Canon" };
 
   /* Dimensions de référence (depuis un profil de char du jeu) */
