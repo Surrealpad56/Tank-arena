@@ -140,8 +140,22 @@ const TerrainGen = (function () {
       for (let i = 0; i < pts.length; i += 2) seg(pts[i], pts[i + 1]);
     },
     ditch(ctx, o) {
-      const off = 60; ctx.fillStyle = "rgba(34,27,19,.8)"; const pts = [0, ...o.gaps.flatMap(g => g), o.len];
-      for (let i = 0; i < pts.length; i += 2) { const a = pts[i], b = pts[i + 1]; if (o.dir === "h") ctx.fillRect(o.x + a, o.y + off, b - a, o.w); else ctx.fillRect(o.x + off, o.y + a, o.w, b - a); }
+      // Fond de fossé terreux : le relief est réellement creusé dans map-engine.js.
+      const off = 60, pts = [0, ...o.gaps.flatMap(g => g), o.len];
+      ctx.fillStyle = "rgba(34,27,19,.46)";
+      for (let i = 0; i < pts.length; i += 2) {
+        const a = pts[i], b = pts[i + 1];
+        if (o.dir === "h") ctx.fillRect(o.x + a, o.y + off, b - a, o.w);
+        else ctx.fillRect(o.x + off, o.y + a, o.w, b - a);
+      }
+      ctx.strokeStyle = "rgba(12,10,8,.28)"; ctx.lineWidth = 8; ctx.lineCap = "butt";
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) {
+        const a = pts[i], b = pts[i + 1];
+        if (o.dir === "h") { ctx.moveTo(o.x + a, o.y + off + o.w); ctx.lineTo(o.x + b, o.y + off + o.w); }
+        else { ctx.moveTo(o.x + off + o.w, o.y + a); ctx.lineTo(o.x + off + o.w, o.y + b); }
+      }
+      ctx.stroke();
     },
     trench(ctx, o) { trace(ctx, o.pts); ctx.strokeStyle = "rgba(34,27,19,.8)"; ctx.lineWidth = o.w; ctx.lineJoin = "round"; ctx.stroke(); trace(ctx, o.pts); ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = o.w + 14; ctx.globalCompositeOperation = "destination-over"; ctx.stroke(); ctx.globalCompositeOperation = "source-over"; },
     road(ctx, o, L, P) {

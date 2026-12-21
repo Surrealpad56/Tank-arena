@@ -151,6 +151,21 @@ const FX = (function () {
   function dust(x, z, strength, gy) {
     emit("smoke", x + rn() * 0.8, 0.25 + (gy || 0), z + rn() * 0.8, rn() * 0.8 + 0.4, R(0.4, 1.3), rn() * 0.8, R(0.8, 1.6), R(0.4, 0.7), R(1.6, 2.8) * Math.min(1.6, strength), dustCol(), 0.28, -0.1, 1.4);
   }
+  /* Petites gerbes d'eau projetées par les chenilles, en mètres dans la scène. */
+  function waterSplash(x, y, z, speed, fx, fz) {
+    const k = Math.max(0.45, Math.min(1.25, (speed || 1) * 0.55));
+    for (let i = 0; i < cnt(9); i++) {
+      const a = Math.random() * 6.283, sp = R(0.7, 2.2) * k;
+      emit("glow", x + rn() * 0.16, y + 0.08, z + rn() * 0.16,
+        Math.cos(a) * sp - (fx || 0) * 0.45, R(1.1, 3.4) * k, Math.sin(a) * sp - (fz || 0) * 0.45,
+        R(0.22, 0.42), R(0.045, 0.075), 0.008, [0.48, 0.70, 0.76], 0.82, 6.5, 1.7);
+    }
+    for (let i = 0; i < cnt(3); i++) {
+      emit("smoke", x + rn() * 0.25, y + 0.04, z + rn() * 0.25,
+        rn() * 0.7, R(0.25, 0.75), rn() * 0.7, R(0.22, 0.38), 0.12, 0.55,
+        [0.38, 0.52, 0.53], 0.24, 0.2, 2.0);
+    }
+  }
   function smokeScreen(x, y, z) {
     for (let i = 0; i < cnt(55); i++) { const a = Math.random() * 6.283, sp = R(0.3, 3.8); emit("smoke", x, y + 0.4, z, Math.cos(a) * sp, R(0.3, 2.2), Math.sin(a) * sp, R(14, 24), R(1.6, 2.4), R(8, 13), [0.86, 0.86, 0.86], 0.85, -0.05, 0.9); }
   }
@@ -186,5 +201,5 @@ const FX = (function () {
     for (const c of craters) if (c.m.visible) { c.life -= dt; if (c.life < 8) c.m.material.opacity = Math.max(0, c.life / 8 * 0.9); if (c.life <= 0) c.m.visible = false; }
   }
 
-  return { init, update, muzzleFlash, impact, groundHit, explosion, fire, damageSmoke, dust, smokeScreen, crater };
+  return { init, update, muzzleFlash, impact, groundHit, explosion, fire, damageSmoke, dust, waterSplash, smokeScreen, crater };
 })();

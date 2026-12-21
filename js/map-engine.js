@@ -209,7 +209,7 @@ const MapEngine = (function () {
         for (const k of keep) L.obs.push(dir === "h" ? ["wall", Math.round(x + k.t), Math.round(y - th / 2), Math.round(k.l), th, { hm }] : ["wall", Math.round(x - th / 2), Math.round(y + k.t), th, Math.round(k.l), { hm }]);
         L.ops.push({ k: "embank", x, y, len, dir, th, gaps });
       },
-      ditch(x, y, len, dir, w, gaps) { L.ops.push({ k: "ditch", x, y, len, dir, w: w || 60, gaps: gaps || [] }); },
+      ditch(x, y, len, dir, w, gaps) { const d = { x, y, len, dir, w: w || 60, gaps: gaps || [] }; L.rel.push(Object.assign({ k: "ditch" }, d)); L.ops.push(Object.assign({ k: "ditch" }, d)); },
       rocks(x, y, rx, ry, n, smin, smax, o) {
         o = o || {}; let placed = 0, tries = 0;
         while (placed < n && tries < n * 14) { tries++; const a = R() * 6.283, d = Math.sqrt(R()), px = x + Math.cos(a) * rx * d, py = y + Math.sin(a) * ry * d, w = smin + R() * (smax - smin), h = w * (0.65 + R() * 0.35); if (put("rock", px - w / 2, py - h / 2, w, h, { low: o.low }, 30, null, 12)) placed++; }
@@ -325,7 +325,22 @@ const MapEngine = (function () {
         const hx = (b.dir === "h" ? b.len : b.w) / 2 + 250, hy = (b.dir === "h" ? b.w : b.len) / 2 + 250;
         flat(b.x - hx, b.y - hy, b.x + hx, b.y + hy, 160, b.deck);
       }
-      // eau : lits creusés puis adoucis en berges
+      // Fossés antichars : véritable dépression dans le relief, distincte de l'eau.
+      for (const f of L.rel) if (f.k === "ditch") {
+        const off = 60, half = f.w * 0.5;
+        const x0 = f.dir === "h" ? f.x - 12 : f.x + off - f.w * 2.4;
+        const x1 = f.dir === "h" ? f.x + f.len + 12 : f.x + off + f.w * 3.4;
+        const y0 = f.dir === "h" ? f.y + off - f.w * 2.4 : f.y - 12;
+        const y1 = f.dir === "h" ? f.y + off + f.w * 3.4 : f.y + f.len + 12;
+        box(x0, y0, x1, y1, (i, j, x, y, k) => {
+          const along = f.dir === "h" ? x - f.x : y - f.y;
+          if (along < 0 || along > f.len || f.gaps.some(g => along > g[0] && along < g[1])) return;
+          const across = Math.abs((f.dir === "h" ? y - (f.y + off + half) : x - (f.x + off + half)));
+          const d = across / Math.max(12, f.w * 0.82);
+          if (d < 2.8) H[k] -= 1.15 * Math.exp(-d * d);
+        });
+      }
+      // Eau : lits creusés puis adoucis en berges.
       ensureWet(); for (let k = 0; k < H.length; k++) { const w = L.wet[k]; if (w === 1) H[k] = -2.4 + H[k] * 0.05; else if (w === 2) H[k] = Math.min(H[k], -0.9) * 0.5 - 0.5; }
       for (const r of L.rivers) if (r.dry || r.ice) { const T = new Float32Array(H.length); for (const p of r.pts) box(p.x - p.r * 2, p.y - p.r * 2, p.x + p.r * 2, p.y + p.r * 2, (i, j, x, y, k) => { const d = Math.hypot(x - p.x, y - p.y) / p.r; if (d < 2) T[k] = Math.max(T[k], 1.1 * (1 - sstep(0.5, 2, d)) * (r.dry ? 1 : 0.6)); }); for (let k = 0; k < H.length; k++) H[k] -= T[k]; }
       const tmp = new Float32Array(H.length);
@@ -347,15 +362,15 @@ const MapEngine = (function () {
     };
     L.slopeAt = (x, y) => { const d = 24, gx = (L.groundM(x + d, y) - L.groundM(x - d, y)) / (2 * d * PX_M), gy = (L.groundM(x, y + d) - L.groundM(x, y - d)) / (2 * d * PX_M); return Math.hypot(gx, gy); };
     function ensureMask() {
-      if (L.mask) return; ensureWet(); ensureHeight(); const mk = new Uint8Array(CW * CH);
-      for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
-        const x = (i + 0.5) * CS, y = (j + 0.5) * CS; let v = L.wet[j * CW + i];
-        if (v === 0 && i > 0 && j > 0 && i < CW - 1 && j < CH - 1 && !inBridge(x, y, 0)) { const gx = (L.H[j * CW + i + 1] - L.H[j * CW + i - 1]) / (2 * CS * PX_M), gy = (L.H[(j + 1) * CW + i] - L.H[(j - 1) * CW + i]) / (2 * CS * PX_M); if (Math.hypot(gx, gy) > 0.8) v = 1; }
-        mk[j * CW + i] = v;
-      }
-      L.mask = mk;
+      // Le masque de collision doit décrire l'eau réelle, jamais les pentes ou les talus.
+      if (L.mask) return;
+      ensureWet();
+      L.mask = L.wet;
     }
     const at = (x, y) => { const i = Math.floor(x / CS), j = Math.floor(y / CS); return i < 0 || j < 0 || i >= CW || j >= CH ? 1 : L.mask[j * CW + i]; };
+    L.waterData = () => { ensureWet(); return L.wet; };
+    L.waterSurfaceM = -0.18;
+    L.waterTypeAt = (x, y) => { ensureWet(); const i = Math.floor(x / CS), j = Math.floor(y / CS); return i < 0 || j < 0 || i >= CW || j >= CH ? 1 : L.wet[j * CW + i]; };
     L.waterBlocks = (x, y, m) => { ensureMask(); if (at(x, y) === 1) return true; if (m > 0) { const k = m * 0.75; return at(x + k, y) === 1 || at(x - k, y) === 1 || at(x, y + k) === 1 || at(x, y - k) === 1; } return false; };
     L.waterSlows = (x, y) => { ensureMask(); return at(x, y) === 2; };
     /* Forêt : renvoie vrai si un arbre peut pousser ici (voir terrain-gen.js pour le bruit) */
