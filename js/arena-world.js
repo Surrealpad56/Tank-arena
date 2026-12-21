@@ -130,18 +130,30 @@ const World = (function () {
 
   /* ───── Surface aquatique 3D : reflets, transparence et ondulations animées ───── */
   function buildWater(scene) {
-    const Lr = MAP_LAYOUT, wet = Lr.waterData(), cs = Lr.CS, cols = Lr.CW, rows = Lr.CH;
+    const Lr = MAP_LAYOUT, wet = Lr.waterData(), levels = Lr.waterHeightData(), cs = Lr.CS, cols = Lr.CW, rows = Lr.CH;
     const pos = [], colors = [], uv = [], idx = [], deep = new THREE.Color(0x173e52), shallow = new THREE.Color(0x496e68);
-    const y = Lr.waterSurfaceM;
+    const cornerHeight = (i, j, fallback) => {
+      let sum = 0, count = 0;
+      for (const [di, dj] of [[-1,-1],[0,-1],[-1,0],[0,0]]) {
+        const x = i + di, z = j + dj;
+        if (x < 0 || z < 0 || x >= cols || z >= rows) continue;
+        const k = z * cols + x;
+        if (!wet[k]) continue;
+        sum += levels[k]; count++;
+      }
+      return count ? sum / count : fallback;
+    };
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const type = wet[j * cols + i];
+      const cell = j * cols + i, type = wet[cell];
       if (!type) continue;
       const x0 = i * cs * PX, x1 = Math.min((i + 1) * cs, MAP_WIDTH) * PX;
       const z0 = j * cs * PX, z1 = Math.min((j + 1) * cs, MAP_HEIGHT) * PX;
-      const c = (type === 1 ? deep : shallow).clone();
-      // Bords légèrement moins opaques visuellement grâce à la couleur, sans trous dans la surface.
+      const fallback = levels[cell], y00 = cornerHeight(i, j, fallback), y10 = cornerHeight(i + 1, j, fallback);
+      const y01 = cornerHeight(i, j + 1, fallback), y11 = cornerHeight(i + 1, j + 1, fallback);
+      const c = type === 1 ? deep : shallow;
+      // Les sommets partagés suivent une altitude lissée calculée depuis les berges proches.
       const base = pos.length / 3;
-      pos.push(x0,y,z0, x1,y,z0, x0,y,z1, x1,y,z1);
+      pos.push(x0,y00,z0, x1,y10,z0, x0,y01,z1, x1,y11,z1);
       for (let k = 0; k < 4; k++) { colors.push(c.r,c.g,c.b); uv.push((x0 + (k & 1 ? x1 - x0 : 0)), (z0 + (k & 2 ? z1 - z0 : 0))); }
       idx.push(base,base+2,base+1, base+1,base+2,base+3);
     }
