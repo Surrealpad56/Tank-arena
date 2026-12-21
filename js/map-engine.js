@@ -376,24 +376,30 @@ const MapEngine = (function () {
       ensureWet(); ensureHeight();
       if (L.waterHeights) return L.waterHeights;
       const levels = new Float32Array(CW * CH), radii = [2, 4, 6];
+      // La mer reste un plan d'eau continu ; seules les eaux intérieures suivent les berges.
+      if (L.sea) {
+        for (let k = 0; k < levels.length; k++) if (L.wet[k]) levels[k] = -0.18;
+        L.waterHeights = levels;
+        return levels;
+      }
       for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
         const k = j * CW + i;
         if (!L.wet[k]) continue;
-        let sum = 0, count = 0;
+        let lowestBank = Infinity, count = 0;
         for (const r of radii) {
-          sum = 0; count = 0;
+          lowestBank = Infinity; count = 0;
           for (let d = -r; d <= r; d++) {
             for (const [ii, jj] of [[i + d, j - r], [i + d, j + r], [i - r, j + d], [i + r, j + d]]) {
               if (ii < 0 || jj < 0 || ii >= CW || jj >= CH) continue;
               const nk = jj * CW + ii, sx = (ii + 0.5) * CS, sy = (jj + 0.5) * CS;
               if (L.wet[nk] || inBridge(sx, sy, 0)) continue;
-              sum += L.heightAt(sx, sy); count++;
+              lowestBank = Math.min(lowestBank, L.heightAt(sx, sy)); count++;
             }
           }
           if (count >= 3) break;
         }
         const bed = L.H[k];
-        levels[k] = count >= 3 ? Math.max(bed + 0.35, sum / count - 0.22) : -0.18;
+        levels[k] = count >= 3 ? Math.max(bed + 0.35, lowestBank - 0.22) : -0.18;
       }
       L.waterHeights = levels;
       return levels;
