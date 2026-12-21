@@ -469,7 +469,7 @@ class Tank extends Item {
     if (up > 0) this.speed *= 1 - Math.min(0.5, Math.abs(tn)) * 0.08;      // montée : la vitesse chute
     else if (up < 0) this.speed *= 1 + Math.min(0.5, Math.abs(tn)) * 0.012; // descente : léger gain
     if (Math.abs(tn) > 0.6) this.speed -= tn * 0.02;                        // trop raide : le char glisse
-    if (inShallowWater(this.x, this.y)) this.speed *= 0.955;
+    // L'eau réduit légèrement la motricité, sans freiner brutalement le char à chaque tick.
   }
   /* altitude sous la coque + tangage / roulis (aussi utilisé par les chars distants) */
   _pose() {
@@ -493,6 +493,18 @@ class Tank extends Item {
     if (this.int && this.int.fire && Math.random() < 0.7) FX.fire(wx - Math.sin(this.alphaTank) * P.L * 0.3, gy + P.hullTop + 0.3, wz + Math.cos(this.alphaTank) * P.L * 0.3, 0.8);
     if (this.engineHealth < 50 && Math.random() < 0.3) FX.damageSmoke(wx - Math.sin(this.alphaTank) * P.L * 0.35, gy + P.hullTop + 0.2, wz + Math.cos(this.alphaTank) * P.L * 0.35, this.engineHealth < 20);
     Look.Tracks.mark(this, this.speed);
+    if (inShallowWater(this.x, this.y) && Math.abs(this.speed) > 0.9) {
+      this._waterFxTimer = (this._waterFxTimer || 0) - dt;
+      if (this._waterFxTimer <= 0) {
+        const fx = Math.sin(this.alphaTank), fz = -Math.cos(this.alphaTank), rx = Math.cos(this.alphaTank), rz = Math.sin(this.alphaTank);
+        for (const side of [-1, 1]) {
+          const sx = wx - fx * P.L * 0.24 + rx * side * P.W * 0.42;
+          const sz = wz - fz * P.L * 0.24 + rz * side * P.W * 0.42;
+          FX.waterSplash(sx, -0.02, sz, Math.abs(this.speed), fx, fz);
+        }
+        this._waterFxTimer = 0.16;
+      }
+    } else this._waterFxTimer = 0;
     const shown = !this.view || !this.view.root || this.view.root.visible;
     if (shown && Math.abs(this.speed) > 0.6) {
       this.dustTimer += Math.abs(this.speed);
@@ -517,6 +529,7 @@ class Tank extends Item {
   _throttle(target) {
     if (!this.modules.engine || this.engineHealth <= 0 || this._flipT > 0) return;
     this._driven = true; this._brk = Math.max(0, this._brk - 0.1);
+    if (inShallowWater(this.x, this.y)) target *= 0.82;
     const em = clamp(this.engineHealth / 100, 0.15, 1), v = Math.abs(this.speed) * 3.333;
     const sp = this.speed;
     if (Math.abs(target) < 1e-4) return this._coast();
