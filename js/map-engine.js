@@ -369,6 +369,41 @@ const MapEngine = (function () {
     }
     const at = (x, y) => { const i = Math.floor(x / CS), j = Math.floor(y / CS); return i < 0 || j < 0 || i >= CW || j >= CH ? 1 : L.mask[j * CW + i]; };
     L.waterData = () => { ensureWet(); return L.wet; };
+    /* Hauteur locale de la surface : on estime le niveau depuis les berges proches,
+       sans utiliser le tablier des ponts. Les mers et les grandes zones sans rive
+       proche conservent un niveau de référence stable. */
+    L.waterHeightData = () => {
+      ensureWet(); ensureHeight();
+      if (L.waterHeights) return L.waterHeights;
+      const levels = new Float32Array(CW * CH), radii = [2, 4, 6];
+      // La mer reste un plan d'eau continu ; seules les eaux intérieures suivent les berges.
+      if (L.sea) {
+        for (let k = 0; k < levels.length; k++) if (L.wet[k]) levels[k] = -0.18;
+        L.waterHeights = levels;
+        return levels;
+      }
+      for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
+        const k = j * CW + i;
+        if (!L.wet[k]) continue;
+        let lowestBank = Infinity, count = 0;
+        for (const r of radii) {
+          lowestBank = Infinity; count = 0;
+          for (let d = -r; d <= r; d++) {
+            for (const [ii, jj] of [[i + d, j - r], [i + d, j + r], [i - r, j + d], [i + r, j + d]]) {
+              if (ii < 0 || jj < 0 || ii >= CW || jj >= CH) continue;
+              const nk = jj * CW + ii, sx = (ii + 0.5) * CS, sy = (jj + 0.5) * CS;
+              if (L.wet[nk] || inBridge(sx, sy, 0)) continue;
+              lowestBank = Math.min(lowestBank, L.heightAt(sx, sy)); count++;
+            }
+          }
+          if (count >= 3) break;
+        }
+        const bed = L.H[k];
+        levels[k] = count >= 3 ? Math.max(bed + 0.35, lowestBank - 0.22) : -0.18;
+      }
+      L.waterHeights = levels;
+      return levels;
+    };
     L.waterSurfaceM = -0.18;
     L.waterTypeAt = (x, y) => { ensureWet(); const i = Math.floor(x / CS), j = Math.floor(y / CS); return i < 0 || j < 0 || i >= CW || j >= CH ? 1 : L.wet[j * CW + i]; };
     L.waterBlocks = (x, y, m) => { ensureMask(); if (at(x, y) === 1) return true; if (m > 0) { const k = m * 0.75; return at(x + k, y) === 1 || at(x - k, y) === 1 || at(x, y + k) === 1 || at(x, y - k) === 1; } return false; };
