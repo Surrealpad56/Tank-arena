@@ -1,0 +1,12 @@
+FRONTMARK - mise à jour complète (modules, arêtes/sommets, munitions à l'unité, killcam)
+Copier chaque fichier dans le dépôt GitHub au MÊME chemin (js/arena-killcam.js est nouveau).
+
+Fichiers : arena.html, js/account.js, js/arena-camera.js, js/arena-damage.js, js/arena-entities.js,
+js/arena-hud.js, js/arena-killcam.js (nouveau), js/editor.js, js/lobby-sections.js, js/settings.js,
+js/tank-designs.js, js/tank-models.js
+
+1. Atelier, mode Forme (Tab) : Diviser (D, mode Arêtes), Boucle (L, mode Arêtes), Extruder (E, mode Faces).
+2. Atelier, onglet « Modules » : placer, déplacer, dimensionner, ajouter, dupliquer, supprimer chaque module ;
+   radiateur, échappement, filtre à air, huile, groupe auxiliaire, frein de recul, etc. Utilisés par les dégâts en jeu.
+3. Munitions à l'unité : un emplacement par obus (obus + charge séparés dès 122 mm), consommées au tir.
+4. Killcam : vue radiographique bleue quand votre obus pénètre un char (réglage « Caméra d'impact »).
