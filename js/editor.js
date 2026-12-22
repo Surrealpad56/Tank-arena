@@ -12,7 +12,7 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt = v => (v === undefined || v === null || isNaN(v)) ? "" : Math.round(v * 1000) / 1000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const S = { design: null, sel: null, tool: "move", axis: null, snap: 0.05, hist: [], hi: -1, tab: "parts", dirty: false, grid: true, ref: true, wire: false, sym: true, addGrp: "hull", roll: false, em: false, emMode: "vert", emSel: [], emSym: true };
+  const S = { design: null, sel: null, tool: "move", axis: null, snap: 0.05, hist: [], hi: -1, tab: "parts", dirty: false, grid: true, ref: true, wire: false, sym: true, addGrp: "hull", roll: false, msel: null, em: false, emMode: "vert", emSel: [], emSym: true };
   const pose = { tur: 0, gun: 0, rec: 0 };
   const cam = { theta: 0.75, phi: 0.32, dist: 13, t: new THREE.Vector3(0, 1.2, 0) };
   let emGroup = null, emHandles = [], renderer, scene, camera, B = null, helpers = null, selBoxes = [], needRebuild = true, drag = null, lastT = 0;
@@ -93,7 +93,8 @@
     if (B) { scene.remove(B.root); B.mats.forEach(m => m.dispose()); }
     B = TD.build(S.design, 1); scene.add(B.root);
     B.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.wireframe = S.wire; } });
-    buildHelpers(); updateSelBoxes(); buildEM(); updateStats();
+    if (S.tab === "mods") B.root.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.22; o.material.depthWrite = false; } });
+    buildHelpers(); updateSelBoxes(); buildEM(); buildModViz(); updateStats();
   }
   function buildHelpers() {
     if (helpers) { scene.remove(helpers); helpers.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
@@ -166,6 +167,16 @@
       if (hi >= 0) { emStart(e, hi); return; }
       drag = { x: e.clientX, y: e.clientY, btn: 0, moved: false, hit: pick(e), mode: "orbit", emBlank: true }; return;
     }
+    if (S.tab === "mods" && e.button === 0 && modMeshes.length) {
+      ray.setFromCamera(ndc(e), camera); const hit = ray.intersectObjects(modMeshes, false)[0];
+      if (hit) {
+        const id = hit.object.userData.modId; if (S.msel !== id) { S.msel = id; needRebuild = true; renderLeft(); renderRight(); }
+        const m = selMod(); pose.tur = 0; pose.gun = 0; $("#p-tur").value = 0; $("#p-gun").value = 0;
+        const n = camera.getWorldDirection(new THREE.Vector3());
+        drag = { x: e.clientX, y: e.clientY, btn: 0, moved: false, mode: "mod", c0: m.c.slice(), h0: (m.h || [0.2, 0.2, 0.2]).slice(), plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), pt0: hit.point.clone() }; return;
+      }
+      drag = { x: e.clientX, y: e.clientY, btn: 0, moved: false, hit: null, mode: "orbit", modBlank: true }; return;
+    }
     const h = e.button === 0 ? pick(e) : null;
     drag = { x: e.clientX, y: e.clientY, btn: e.button, moved: false, hit: h, mode: e.button === 0 ? "orbit" : "pan" };
     const part = selPart();
@@ -177,6 +188,16 @@
       const n = camera.getWorldDirection(new THREE.Vector3()); drag.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, h.point); drag.pt0 = h.point.clone();
     }
   }
+  function modDrag(e, dx) {
+    const m = selMod(); if (!m) return;
+    if (S.tool === "scale" && m.pre !== "crew") { const f = Math.exp(dx * 0.006), ids = S.axis ? [AXI[S.axis]] : [0, 1, 2]; m.h = drag.h0.slice(); for (const i of ids) m.h[i] = Math.max(0.03, Math.round(snapV(drag.h0[i] * f) * 1000) / 1000 || 0.03); }
+    else {
+      ray.setFromCamera(ndc(e), camera); const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(drag.plane, pt)) return;
+      let d = pt.sub(drag.pt0); if (S.axis) d = AXV[S.axis].clone().multiplyScalar(d.dot(AXV[S.axis]));
+      m.c = [snapV(drag.c0[0] + d.x), snapV(drag.c0[1] + d.y), snapV(drag.c0[2] + d.z)].map(v => Math.round(v * 1000) / 1000);
+    }
+    needRebuild = true; syncInspectorValues();
+  }
   const AXV = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }, AXI = { x: 0, y: 1, z: 2 };
   const snapV = v => S.snap > 0 ? Math.round(v / S.snap) * S.snap : v;
   function onMove(e) {
@@ -184,6 +205,7 @@
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
     if (drag.mode === "em") { if (drag.moved) emMove(e); return; }
+    if (drag.mode === "mod") { if (drag.moved) modDrag(e, dx); return; }
     if (drag.mode === "orbit") { cam.theta -= (e.clientX - drag.x) * 0.0085; cam.phi = clamp(cam.phi + (e.clientY - drag.y) * 0.0065, -0.2, 1.52); drag.x = e.clientX; drag.y = e.clientY; return; }
     if (drag.mode === "pan") {
       const f = cam.dist * 0.0017, right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
@@ -209,7 +231,9 @@
   }
   function onUp() {
     if (!drag) return;
-    if (drag.mode === "em") { if (drag.moved) { touch(true); renderRight(); } }
+    if (drag.mode === "mod") { if (drag.moved) { touch(true); renderRight(); } }
+    else if (drag.modBlank && !drag.moved) { S.msel = null; needRebuild = true; renderLeft(); renderRight(); }
+    else if (drag.mode === "em") { if (drag.moved) { touch(true); renderRight(); } }
     else if (drag.emBlank && !drag.moved) { const id = drag.hit ? drag.hit.object.userData.partId : null; if (id && id !== S.sel) select(id); else { S.emSel = []; buildEM(); } }
     else if (drag.mode === "orbit" && !drag.moved) { const id = drag.hit ? drag.hit.object.userData.partId : null; select(id); }
     else if (["move", "rotate", "scale"].includes(drag.mode) && drag.moved) { touch(true); renderRight(); }
@@ -304,12 +328,117 @@
     }
     S.em = on; S.emSel = []; needRebuild = true; renderBars(); renderRight();
   }
+  /* Créer arêtes / sommets : Diviser (D), Boucle (L), Extruder (E) */
+  const mirVert = (V, i) => { const a = V[i]; return V.findIndex(b => Math.abs(a[0] - b[0]) < 1e-3 && Math.abs(a[1] - b[1]) < 1e-3 && Math.abs(a[2] + b[2]) < 1e-3); };
+  const MAXV = 280;
+  function emSelEdges() { return S.emSel.map(i => emHandles[i]).filter(h => h && h.vs.length === 2 && !h.face).map(h => h.vs.slice()); }
+  function emOpApply(p, r, sel, msg) {
+    if (r.V.length > MAXV) { toast("Trop de sommets (" + MAXV + " maximum par pièce)"); return false; }
+    p.params.V = r.V.map(a => a.map(v => Math.round(v * 1000) / 1000)); p.params.F = r.F; S.emSel = sel || []; touch(true); renderRight(); if (msg) toast(msg); return true;
+  }
+  function emDivide() {
+    const p = selPart(); if (!S.em || !isPoly(p)) return;
+    let E = emSelEdges(); if (S.emMode !== "edge" || !E.length) { toast("Mode Arêtes (2) : choisissez une ou plusieurs arêtes, puis Diviser"); return; }
+    const V = p.params.V;
+    if (S.emSym) { const seen = new Set(E.map(e => e.slice().sort().join("-"))); for (const [a, b] of E.slice()) { const ma = mirVert(V, a), mb = mirVert(V, b); if (ma < 0 || mb < 0) continue; const k = [ma, mb].sort((x, y) => x - y).join("-"); if (!seen.has(k)) { seen.add(k); E.push([ma, mb]); } } }
+    const r = TD.polyOps.subdivide(V, p.params.F, E); const n = r.V.length - V.length;
+    emOpApply(p, r, [], n + " sommet" + (n > 1 ? "s" : "") + " ajouté" + (n > 1 ? "s" : "") + " au milieu des arêtes — passez en mode Sommets (1) pour les déplacer");
+  }
+  function emLoop() {
+    const p = selPart(); if (!S.em || !isPoly(p)) return;
+    const E = emSelEdges(); if (S.emMode !== "edge" || !E.length) { toast("Mode Arêtes (2) : choisissez une arête, puis Boucle : toute la rangée de faces est coupée en deux"); return; }
+    let r = TD.polyOps.loopCut(p.params.V, p.params.F, E[0]);
+    if (S.emSym) { const [a, b] = E[0], ma = mirVert(p.params.V, a), mb = mirVert(p.params.V, b); if (ma >= 0 && mb >= 0 && TD.polyOps.edges(r.F).some(([x, y]) => (x === ma && y === mb) || (x === mb && y === ma))) { const r2 = TD.polyOps.loopCut(r.V, r.F, [ma, mb]); r = r2; } }
+    emOpApply(p, r, [], "Boucle coupée : mode Sommets (1) ou Arêtes (2) pour déplacer les nouveaux points");
+  }
+  function emExtrude() {
+    const p = selPart(); if (!S.em || !isPoly(p)) return;
+    const fs = S.emSel.map(i => emHandles[i]).filter(h => h && h.face);
+    if (S.emMode !== "face" || fs.length !== 1) { toast("Mode Faces (3) : choisissez UNE face, puis Extruder"); return; }
+    const V = p.params.V, F = p.params.F, f = fs[0].face, fi = F.findIndex(g => g === f || (g.length === f.length && g.every((v, i) => v === f[i])));
+    if (fi < 0) return;
+    let r = TD.polyOps.extrude(V, F, fi, 0.08), nsel = [fi];
+    if (S.emSym) {
+      const mf = f.map(i => mirVert(V, i)); const same = mf.every(i => f.includes(i));
+      if (!same && mf.every(i => i >= 0)) { const mi = F.findIndex(g => g.length === mf.length && mf.every(v => g.includes(v))); if (mi >= 0 && mi !== fi) { r = TD.polyOps.extrude(r.V, r.F, mi, 0.08); } }
+    }
+    if (emOpApply(p, r, nsel, "Face extrudée de 8 cm : glissez-la (elle suit sa normale) pour lui donner du volume")) { S.emMode = "face"; renderBars(); }
+  }
   function emSetMode(m) { S.emMode = m; S.emSel = []; needRebuild = true; renderBars(); }
+
+  /* ───────────── Modules internes (onglet Modules) ─────────────
+     Moteur, transmission, réservoirs, soutes, équipage… : chacun est une boîte (équipier : silhouette assise) que l'on place dans le char.
+     En jeu, ces positions remplacent la disposition par défaut : un obus qui traverse la caisse touche ce qui s'y trouve vraiment. */
+  let modGroup = null, modMeshes = [];
+  const selMod = () => (S.design.mods || []).find(m => m.id === S.msel) || null;
+  const modColor = m => (TD.MODPRESETS[m.pre] || {}).c || "#ffffff";
+  function buildModViz() {
+    modMeshes = []; modGroup = null;
+    if (!B || !Array.isArray(S.design.mods)) return;
+    modGroup = new THREE.Group(); modGroup.visible = S.tab === "mods";
+    const hostH = new THREE.Group(), hostT = new THREE.Group(); B.hull.add(hostH); B.turretPivot.add(hostT); modGroup.userData.hosts = [hostH, hostT];
+    for (const m of S.design.mods) {
+      const host = m.g === "turret" ? hostT : hostH, on = m.id === S.msel, col = new THREE.Color(modColor(m)), grp = new THREE.Group();
+      const add = (c, h) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(h[0] * 2, h[1] * 2, h[2] * 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: on ? 0.7 : 0.38, depthTest: false }));
+        mesh.position.set(c[0], c[1], c[2]); mesh.renderOrder = 500; mesh.userData.modId = m.id;
+        const ln = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: on ? 0xffffff : col, depthTest: false, transparent: true, opacity: on ? 1 : 0.8 })); ln.renderOrder = 501; mesh.add(ln);
+        grp.add(mesh); modMeshes.push(mesh);
+      };
+      if (m.pre === "crew") { const g = TD.crewParts(m.c[0], m.c[2], m.c[1], m.f === undefined ? m.c[1] - 1.25 : m.f); for (const q of g.parts) add(q.c, q.h); }
+      else add(m.c, (m.h || [0.2, 0.2, 0.2]).map(v => Math.max(0.03, v)));
+      host.add(grp);
+    }
+  }
+  function modsInit() {
+    const p = profileOf(S.design.base), D = Object.assign({}, dims(), { casemate: !!(p && p.casemate) });
+    S.design.mods = TD.defaultMods(S.design, D); S.msel = null; touch(true); renderAll();
+  }
+  function modAdd(pre) {
+    if (!Array.isArray(S.design.mods)) return; if (S.design.mods.length >= 40) { toast("40 modules maximum"); return; }
+    const pr = TD.MODPRESETS[pre], bb = new THREE.Box3().setFromObject(B.hull), cx = (bb.min.x + bb.max.x) / 2, g = S.addGrp === "turret" ? "turret" : "hull";
+    const id = "m" + Math.random().toString(36).slice(2, 7);
+    const m = pre === "crew" ? null : { id, pre, name: pr.n, g, c: g === "hull" ? [r3(cx), r3(bb.min.y + (bb.max.y - bb.min.y) * 0.4), 0] : [0, 0.4, 0], h: [0.3, 0.25, 0.25] };
+    if (!m) return; S.design.mods.push(m); S.msel = id; touch(true); renderAll();
+  }
+  const r3 = v => Math.round(v * 1000) / 1000;
+  function modDup(id) { const m = (S.design.mods || []).find(x => x.id === id); if (!m || S.design.mods.length >= 40) return; if (m.pre === "crew") { toast("Un équipier ne se duplique pas (un seul par rôle)"); return; } const c = JSON.parse(JSON.stringify(m)); c.id = "m" + Math.random().toString(36).slice(2, 7); c.name = m.name + " (copie)"; c.c[2] = r3(c.c[2] + 0.3); S.design.mods.push(c); S.msel = c.id; touch(true); renderAll(); }
+  function modDel(id) {
+    const i = (S.design.mods || []).findIndex(x => x.id === id); if (i < 0) return;
+    if (TD.MODS_REQUIRED.includes(id)) { toast("« " + S.design.mods[i].name + " » est indispensable au jeu : déplacez-le, mais il ne peut pas être supprimé"); return; }
+    S.design.mods.splice(i, 1); if (S.msel === id) S.msel = null; touch(true); renderAll();
+  }
+  function renderModsLeft(el) {
+    const d = S.design;
+    if (!Array.isArray(d.mods)) {
+      el.innerHTML = `<h4>Modules internes</h4><div class="muted">Pour l'instant ce char utilise la <b>disposition par défaut</b> du jeu : moteur à l'arrière, transmission à l'avant, réservoirs sur les côtés, équipage… calée sur les dimensions du gabarit.<br><br>Vous pouvez placer chaque module vous-même : un obus qui traverse la caisse touchera alors vraiment ce qui s'y trouve.</div><div class="btnrow"><button class="btn sm primary" data-a="modsinit">Placer les modules moi-même</button></div>`; return;
+    }
+    const grpName = { hull: "Caisse", turret: "Tourelle" };
+    el.innerHTML = ["hull", "turret"].map(g => { const list = d.mods.filter(m => (m.g || "hull") === g); return `<div class="og"><div class="oh">${grpName[g]} <span class="muted">(${list.length})</span></div>${list.map(m => `<div class="row ${m.id === S.msel ? "sel" : ""}" data-a="modsel" data-id="${m.id}"><span style="width:10px;height:10px;border-radius:2px;background:${modColor(m)};flex:none"></span><span class="nm">${esc(m.name)}</span><button data-a="moddup" data-id="${m.id}" title="Dupliquer (Ctrl+D)">⧉</button><button data-a="moddel" data-id="${m.id}" title="Supprimer (Suppr)">✕</button></div>`).join("") || `<div class="muted" style="padding:2px 6px">vide</div>`}</div>`; }).join("") +
+      `<h4>Ajouter dans</h4><div class="grp" style="background:none;border:0;padding:0">${["hull", "turret"].map(g => `<button class="${(S.addGrp === "turret" ? "turret" : "hull") === g ? "on" : ""}" data-a="addgrp" data-v="${g}">${grpName[g]}</button>`).join("")}</div>` +
+      `<div class="pgrid">${Object.keys(TD.MODPRESETS).filter(k => k !== "crew").map(k => `<button class="btn" data-a="modadd" data-v="${k}">＋ ${TD.MODPRESETS[k].n}</button>`).join("")}</div>` +
+      `<div class="muted" style="margin-top:8px">Cliquez un module dans la vue, puis glissez-le (X / Y / Z verrouille un axe, S puis glisser = taille). Les équipiers sont des silhouettes assises : déplacez leur siège et leur hauteur de tête.</div><div class="btnrow"><button class="btn sm danger" data-a="modsreset">Revenir à la disposition par défaut</button></div>`;
+  }
+  function renderModsRight(el) {
+    const m = selMod();
+    if (!m) { el.innerHTML = `<h4>Aucun module sélectionné</h4><div class="muted">Cliquez un module coloré dans la vue (le char devient transparent dans cet onglet) ou dans la liste.<br><br>Chaque module a sa résistance propre en jeu : moteur et transmission très solides, réservoirs et soutes fragiles (incendie, explosion), équipage blessé par les éclats.</div>`; return; }
+    const crew = m.pre === "crew", pr = TD.MODPRESETS[m.pre];
+    let h = `<h4>${esc(pr.n)}</h4><label class="f"><span>Nom</span><input type="text" data-path="m:name" value="${esc(m.name)}"></label>`;
+    if (crew) h += `<div class="muted" style="margin:4px 0">Rôle : <b>${esc(TD.CREW_ROLES[m.role][0])}</b> (un seul par rôle)</div>`;
+    else h += fsel("Type", "m:pre", Object.keys(TD.MODPRESETS).filter(k => k !== "crew").map(k => [k, TD.MODPRESETS[k].n]));
+    h += fsel("Emplacement", "m:g", [["hull", "Caisse"], ["turret", "Tourelle (tourne avec elle)"]]);
+    h += `<h4>Position</h4>` + f3(crew ? "Siège X / tête Y / Z" : "Centre", "m:c", 0.01);
+    if (crew) h += fnum("Hauteur du plancher", "m:f", 0.01);
+    else h += f3("Demi-taille", "m:h", 0.01);
+    h += `<div class="muted" style="margin:6px 0">${m.g === "turret" ? "Tourelle : mesures depuis l'axe de rotation (point ambre)." : "Caisse : X vers l'avant, Y depuis le sol, Z vers la droite."}</div>`;
+    h += `<div class="btnrow">${crew ? "" : `<button class="btn sm" data-a="moddup" data-id="${m.id}">Dupliquer</button>`}${TD.MODS_REQUIRED.includes(m.id) ? "" : `<button class="btn sm danger" data-a="moddel" data-id="${m.id}">Supprimer</button>`}</div>`;
+    el.innerHTML = h;
+  }
 
   /* ───────────── Champs de l'inspecteur ───────────── */
   const getPath = (o, path) => path.split(".").reduce((a, k) => a == null ? a : a[k], o);
   function setPath(o, path, v) { const ks = path.split("."); let a = o; for (let i = 0; i < ks.length - 1; i++) { if (a[ks[i]] === undefined) a[ks[i]] = {}; a = a[ks[i]]; } a[ks[ks.length - 1]] = v; }
-  const target = path => path.startsWith("d:") ? [S.design, path.slice(2)] : [selPart(), path];
+  const target = path => path.startsWith("d:") ? [S.design, path.slice(2)] : path.startsWith("m:") ? [selMod(), path.slice(2)] : [selPart(), path];
   const valOf = path => { const [o, p] = target(path); return o ? getPath(o, p) : undefined; };
   const fnum = (label, path, step, min, max) => `<label class="f"><span data-sc="${path}">${label}</span><input type="number" data-path="${path}" step="${step}" ${min !== undefined ? `min="${min}"` : ""} ${max !== undefined ? `max="${max}"` : ""} value="${fmt(valOf(path))}"></label>`;
   const f3 = (label, path, step) => `<div class="f"><span>${label}</span><div class="f3">${["x", "y", "z"].map((a, i) => `<span class="ax ${a}" data-sc="${path}.${i}">${a.toUpperCase()}</span><input type="number" data-path="${path}.${i}" step="${step}" value="${fmt(valOf(path + "." + i))}">`).join("")}</div></div>`;
@@ -327,14 +456,14 @@
     if (path === "d:name") { updateTitle(); }
     if (path === "d:tp.0" || path === "d:tp.1" || path === "d:gp.0" || path === "d:gp.1") needRebuild = true;
     touch(commit);
-    if (commit && (el.dataset.re || path === "grp" || path === "name" || path === "type")) { renderRight(); renderLeft(); }
+    if (commit && (el.dataset.re || path.startsWith("m:") || path === "grp" || path === "name" || path === "type")) { renderRight(); renderLeft(); }
   }
   function syncInspectorValues() {
     document.querySelectorAll("#rbody input[data-path]").forEach(el => { if (el === document.activeElement) return; const v = valOf(el.dataset.path); if (el.type === "checkbox") el.checked = !!v; else if (v !== undefined) el.value = fmt(v); });
   }
 
   /* ───────────── Panneau gauche ───────────── */
-  const TABS = [["parts", "Pièces"], ["add", "Ajouter"], ["lib", "Détails"], ["tank", "Char"]];
+  const TABS = [["parts", "Pièces"], ["add", "Ajouter"], ["lib", "Détails"], ["mods", "Modules"], ["tank", "Char"]];
   function renderTabs() { $("#tabs").innerHTML = TABS.map(([id, l]) => `<button class="${S.tab === id ? "on" : ""}" data-a="tab" data-v="${id}">${l}</button>`).join(""); }
   function renderLeft() {
     renderTabs(); const el = $("#lbody"), d = S.design;
@@ -348,6 +477,8 @@
         <h4>Formes</h4><div class="pgrid">${Object.keys(TD.TYPES).map(t => `<button class="btn" data-a="add" data-v="${t}">＋ ${TD.TYPES[t]}</button>`).join("")}</div>
         <div class="muted" style="margin-top:10px"><b>Caisse</b> : plaques et superstructure. <b>Tourelle</b> : tourne avec le canon. <b>Canon</b> : lève et recule au tir.<br><br><b>Profil de caisse</b> : un polygone vu de côté, modifiable point par point : idéal pour un glacis incliné.<br><b>Train de roulement</b> : chenille, galets, barbotin, garde-boue et jupes, en symétrie.</div>
         <h4>Symétrie</h4><label class="f"><span style="width:auto">Nouvelles pièces symétriques</span><input type="checkbox" id="symchk" ${S.sym ? "checked" : ""}></label>`;
+    } else if (S.tab === "mods") {
+      renderModsLeft(el);
     } else if (S.tab === "lib") {
       const sec = (g, t) => `<h4>${t}</h4>` + TD.LIB.filter(x => x.g === g).map(x => `<div class="lib"><span>${x.n}</span><button class="btn sm" data-a="lib" data-v="${x.id}">Ajouter</button></div>`).join("");
       el.innerHTML = sec("turret", "Tourelle") + sec("hull", "Caisse") + `<div class="muted">Chaque détail est placé automatiquement d'après les dimensions du char, puis reste modifiable comme n'importe quelle pièce.</div>`;
@@ -375,6 +506,7 @@
   /* ───────────── Inspecteur ───────────── */
   function renderRight() {
     const el = $("#rbody"), p = selPart();
+    if (S.tab === "mods") { renderModsRight(el); return; }
     if (!p) { el.innerHTML = `<h4>Aucune sélection</h4><div class="muted">Cliquez une pièce du char pour la modifier.<br><br><b>Souris</b><br>• Clic gauche : sélectionner<br>• Glisser sur la pièce choisie : la déplacer<br>• Glisser ailleurs : tourner autour du char<br>• Clic droit / molette cliquée : déplacer la vue<br>• Molette : zoom<br><br><b>Clavier</b><br>G / R / S : déplacer, pivoter, échelle<br>X / Y / Z : verrouiller un axe<br>Flèches : pousser la pièce (Maj = ×10)<br>Tab : modifier sommets / arêtes / faces<br>Ctrl+D dupliquer · Suppr effacer<br>Ctrl+Z / Ctrl+Y annuler / rétablir<br>Ctrl+S enregistrer · F cadrer</div>`; return; }
     const P = p.params || (p.params = {});
     if (!p.arr) p.arr = [1, 0, 0, 0];
@@ -441,21 +573,23 @@
     $("#views").innerHTML = Object.keys(VIEWS).map(k => `<button data-a="view" data-v="${k}">${k}</button>`).join("") + `<button data-a="frame" title="Cadrer (F)">Cadrer</button>`;
     $("#toggles").innerHTML = [["grid", "Grille"], ["ref", "Gabarit"], ["wire", "Fil de fer"]].map(([k, l]) => `<button class="${S[k] ? "on" : ""}" data-a="tog" data-v="${k}">${l}</button>`).join("");
     $("#tools").innerHTML = [["move", "Déplacer", "G"], ["rotate", "Pivoter", "R"], ["scale", "Échelle", "S"]].map(([k, l, key]) => `<button class="${S.tool === k ? "on" : ""}" data-a="tool" data-v="${k}" title="Touche ${key}">${l}</button>`).join("");
-    $("#tools").innerHTML += `<button class="${S.em ? "on" : ""}" data-a="em" title="Touche Tab : déplacer sommets, arêtes, faces">Forme</button>` + (S.em ? [["vert", "Sommets", 1], ["edge", "Arêtes", 2], ["face", "Faces", 3]].map(([k, l, n]) => `<button class="${S.emMode === k ? "on" : ""}" data-a="emmode" data-v="${k}" title="Touche ${n}">${l}</button>`).join("") + `<button class="${S.emSym ? "on" : ""}" data-a="emsym" title="Déplace aussi le sommet symétrique (gauche/droite)">Sym. Z</button>` : "");
+    $("#tools").innerHTML += `<button class="${S.em ? "on" : ""}" data-a="em" title="Touche Tab : déplacer sommets, arêtes, faces">Forme</button>` + (S.em ? [["vert", "Sommets", 1], ["edge", "Arêtes", 2], ["face", "Faces", 3]].map(([k, l, n]) => `<button class="${S.emMode === k ? "on" : ""}" data-a="emmode" data-v="${k}" title="Touche ${n}">${l}</button>`).join("") + `<button data-a="emdiv" title="Touche D : ajoute un sommet au milieu des arêtes choisies (mode Arêtes)">Diviser</button><button data-a="emloop" title="Touche L : coupe toute la rangée de faces à partir de l'arête choisie (mode Arêtes)">Boucle</button><button data-a="emext" title="Touche E : extrude la face choisie (mode Faces)">Extruder</button><button class="${S.emSym ? "on" : ""}" data-a="emsym" title="Déplace aussi le sommet symétrique (gauche/droite)">Sym. Z</button>` : "");
     $("#axes").innerHTML = `<span>Axe</span>` + ["x", "y", "z"].map(a => `<button class="${S.axis === a ? "on" : ""}" data-a="axis" data-v="${a}">${a.toUpperCase()}</button>`).join("") + `<button class="${!S.axis ? "on" : ""}" data-a="axis" data-v="">libre</button>`;
-    if (S.em) { $("#hint").textContent = "Mode forme : cliquez un point puis glissez pour le déplacer · Maj + clic : sélection multiple · " + { vert: "sommet", edge: "arête (2 sommets)", face: "face (suit sa normale, Alt = libre)" }[S.emMode] + (S.axis ? " · axe " + S.axis.toUpperCase() + " verrouillé" : " · X / Y / Z : verrouiller un axe") + " · 1 / 2 / 3 : sommets, arêtes, faces · Tab : quitter"; return; }
+    if (S.em) { $("#hint").textContent = "Mode forme : cliquez un point puis glissez pour le déplacer · Maj + clic : sélection multiple · " + { vert: "sommet", edge: "arête (2 sommets)", face: "face (suit sa normale, Alt = libre)" }[S.emMode] + (S.axis ? " · axe " + S.axis.toUpperCase() + " verrouillé" : " · X / Y / Z : verrouiller un axe") + " · 1 / 2 / 3 : sommets, arêtes, faces · D : diviser une arête · L : boucle · E : extruder une face · Tab : quitter"; return; }
     $("#hint").textContent = "Clic : sélectionner · Glisser la pièce choisie : " + { move: "déplacer", rotate: "pivoter", scale: "redimensionner" }[S.tool] + (S.axis ? " sur l'axe " + S.axis.toUpperCase() : "") + " · Glisser le fond : orbiter · Clic droit : déplacer la vue · Molette : zoom";
   }
 
   /* ───────────── Actions ───────────── */
   const A = {
-    tab: d => { S.tab = d.v; renderLeft(); }, sel: d => select(d.id), hide: (d, b, e) => { e.stopPropagation(); const p = S.design.parts.find(x => x.id === d.id); p.hidden = !p.hidden; touch(true); renderLeft(); },
+    tab: d => { S.tab = d.v; if (S.em) S.em = false; needRebuild = true; renderBars(); renderLeft(); renderRight(); },
+    modsinit: () => modsInit(), modsel: d => { S.msel = d.id; needRebuild = true; renderLeft(); renderRight(); }, modadd: d => modAdd(d.v), moddup: (d, b, e) => { e.stopPropagation(); modDup(d.id); }, moddel: (d, b, e) => { e.stopPropagation(); modDel(d.id); },
+    modsreset: () => { if (!confirm("Revenir à la disposition par défaut du jeu ? Vos modules seront perdus.")) return; delete S.design.mods; S.msel = null; touch(true); renderAll(); }, sel: d => select(d.id), hide: (d, b, e) => { e.stopPropagation(); const p = S.design.parts.find(x => x.id === d.id); p.hidden = !p.hidden; touch(true); renderLeft(); },
     dup: (d, b, e) => { e.stopPropagation(); duplicate(d.id); }, del: (d, b, e) => { e.stopPropagation(); remove(d.id); },
     add: d => newPrimitive(d.v), addgrp: d => { S.addGrp = d.v; renderLeft(); },
     lib: d => { const it = TD.LIB.find(x => x.id === d.v); addParts(it.make(dims())); toast(it.n + " ajouté"); },
     view: d => { cam.theta = VIEWS[d.v][0]; cam.phi = VIEWS[d.v][1]; }, frame: () => frame(),
     tog: d => { S[d.v] = !S[d.v]; if (d.v === "wire") needRebuild = true; else buildHelpers(); renderBars(); },
-    tool: d => { S.tool = d.v; renderBars(); }, em: () => emToggle(), emmode: d => emSetMode(d.v), emsym: () => { S.emSym = !S.emSym; renderBars(); }, axis: d => { S.axis = d.v || null; renderBars(); },
+    tool: d => { S.tool = d.v; renderBars(); }, em: () => emToggle(), emmode: d => emSetMode(d.v), emdiv: () => emDivide(), emloop: () => emLoop(), emext: () => emExtrude(), emsym: () => { S.emSym = !S.emSym; renderBars(); }, axis: d => { S.axis = d.v || null; renderBars(); },
     pal: d => { const c = TD.PALETTES[+d.v]; Object.assign(S.design.paint, { c1: c.c1, c2: c.c2, c3: c.c3 }); touch(true); renderLeft(); },
     seed: () => { S.design.paint.seed = (Math.random() * 9999) | 0; if (S.design.paint.camo === "none") S.design.paint.camo = "woodland"; touch(true); renderLeft(); },
     zero: d => { const p = selPart(); p.p[2] = 0; touch(true); renderRight(); }, rot0: d => { const p = selPart(); p.r = [0, 0, 0]; touch(true); renderRight(); },
@@ -529,16 +663,19 @@
     if (typing) return;
     if (ctrl && e.code === "KeyZ") { e.preventDefault(); e.shiftKey ? restore(S.hi + 1) : restore(S.hi - 1); return; }
     if (ctrl && e.code === "KeyY") { e.preventDefault(); restore(S.hi + 1); return; }
-    if (ctrl && e.code === "KeyD") { e.preventDefault(); if (S.sel) duplicate(S.sel); return; }
+    if (ctrl && e.code === "KeyD") { e.preventDefault(); if (S.tab === "mods") { if (S.msel) modDup(S.msel); } else if (S.sel) duplicate(S.sel); return; }
     const k = e.code, p = selPart();
     if (k === "Tab") { e.preventDefault(); emToggle(); return; }
     if (S.em && !ctrl && (k === "Digit1" || k === "Digit2" || k === "Digit3")) { emSetMode({ Digit1: "vert", Digit2: "edge", Digit3: "face" }[k]); return; }
     if (S.em && k === "Escape") { emToggle(false); return; }
+    if (S.em && !ctrl && k === "KeyD") { emDivide(); return; }
+    if (S.em && !ctrl && k === "KeyL") { emLoop(); return; }
+    if (S.em && !ctrl && k === "KeyE") { emExtrude(); return; }
     if (k === "KeyG") { S.tool = "move"; renderBars(); } else if (k === "KeyR") { S.tool = "rotate"; renderBars(); } else if (k === "KeyS" && !ctrl) { S.tool = "scale"; renderBars(); }
     else if (k === "KeyX" || k === "KeyY" || k === "KeyZ") { const a = k.slice(3).toLowerCase(); S.axis = S.axis === a ? null : a; renderBars(); }
     else if (k === "Escape") { S.axis = null; select(null); renderBars(); }
     else if (k === "KeyF") frame();
-    else if (k === "Delete" || k === "Backspace") { if (S.sel) { e.preventDefault(); remove(S.sel); } }
+    else if (k === "Delete" || k === "Backspace") { if (S.tab === "mods") { if (S.msel) { e.preventDefault(); modDel(S.msel); } } else if (S.sel) { e.preventDefault(); remove(S.sel); } }
     else if (p && !S.em && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(k)) {
       e.preventDefault(); const st = (S.snap > 0 ? S.snap : 0.02) * (e.shiftKey ? 10 : 1);
       if (k === "ArrowRight") p.p[0] += st; else if (k === "ArrowLeft") p.p[0] -= st; else if (k === "ArrowUp") p.p[2] -= st; else if (k === "ArrowDown") p.p[2] += st; else if (k === "PageUp") p.p[1] += st; else p.p[1] -= st;

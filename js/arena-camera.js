@@ -161,6 +161,7 @@ const Cam = (function () {
     cam.position.x += (Math.random() - 0.5) * sh * 12; cam.position.y += (Math.random() - 0.5) * sh * 12;
     _v.copy(C.pos).add(C.dir);
     cam.lookAt(_v.x + (Math.random() - 0.5) * sh, _v.y + (Math.random() - 0.5) * sh, _v.z);
+    if (typeof Killcam !== "undefined" && Killcam.active) Killcam.apply(dt, cam);   // caméra d'impact (arena-killcam.js)
     cam.updateMatrixWorld(true);
   };
 

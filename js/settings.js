@@ -22,6 +22,7 @@ const Settings = (function () {
     ao: 0,                // idem (occlusion ambiante)
     renderScale: 0,       // 0 = automatique, sinon échelle de rendu (0.5 – 2)
     viewDistance: 0,      // 0 = automatique, sinon distance de brouillard / culling (m)
+    killcam: true,        // caméra d'impact : le char touché devient translucide, on voit l'intérieur
     hudCompact: false,    // panneaux Véhicule / Modules réduits
     devTools: false       // outils de test (XP gratuit) dans les réglages
   };

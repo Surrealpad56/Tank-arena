@@ -89,6 +89,20 @@ const Account = (function () {
             parts: d.parts.slice(0, 300).map(p => cleanObj(p, 0)).filter(Boolean),
             updated: Number.isFinite(+d.updated) ? +d.updated : 0
           };
+          // Modules internes placés dans l'Atelier : préréglage connu, nombres finis, 40 au plus.
+          if (Array.isArray(d.mods)) {
+            const PRE = ["engine", "trans", "fuel", "ammo", "breech", "ring", "stabilizer", "vision", "battery", "radiator", "exhaust", "airfilter", "oil", "apu", "elev", "recoil", "fan", "extbottle", "radio", "smoke", "crew"], ROLE = ["driver", "radio", "gunner", "loader", "commander"], n3 = (a, n) => Array.isArray(a) && a.length >= n && a.slice(0, n).every(y => Number.isFinite(+y)) ? a.slice(0, n).map(Number) : null;
+            const mods = [];
+            for (const m of d.mods.slice(0, 40)) {
+              if (!m || typeof m !== "object" || !PRE.includes(m.pre) || !/^[A-Za-z0-9_-]{1,30}$/.test(String(m.id || ""))) continue;
+              const c = n3(m.c, 3); if (!c) continue;
+              const e = { id: m.id, pre: m.pre, name: plainText(m.name, 60) || m.pre, g: m.g === "turret" ? "turret" : "hull", c };
+              if (m.pre === "crew") { if (!ROLE.includes(m.role)) continue; e.role = m.role; if (Number.isFinite(+m.f)) e.f = +m.f; }
+              else { const h = n3(m.h, 3); if (!h) continue; e.h = h; if (m.pre === "ammo" && Number.isFinite(+m.cap) && +m.cap > 0) e.cap = Math.min(200, Math.round(+m.cap)); }
+              mods.push(e);
+            }
+            if (mods.length) design.mods = mods;
+          }
           // Les pièces doivent rester dans un type connu, sinon l'éditeur peut tenter un rendu arbitraire.
           design.parts.forEach(p => { if (!/^[a-z0-9_-]{1,30}$/i.test(String(p.type || ""))) p.type = "box"; if (!["hull", "turret", "gun"].includes(p.grp)) p.grp = "hull"; });
           const s = JSON.stringify(design);

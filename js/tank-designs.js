@@ -189,6 +189,50 @@
   };
   TD.CONVERTIBLE = ["box", "wedge", "prism"];
   TD.toPoly = function (part) { const r = TD.polyFrom(part); part.type = "poly"; part.s = [1, 1, 1]; part.params = { V: r.V, F: r.F }; return part; };
+
+  /* ───────── Opérations de topologie sur un maillage libre (V = sommets, F = faces) ─────────
+     Toutes renvoient un NOUVEAU maillage { V, F, ... } sans modifier l'original. */
+  const ekey = (a, b) => a < b ? a + "-" + b : b + "-" + a;
+  const cloneMesh = (V, F) => ({ V: V.map(a => a.slice()), F: F.map(f => f.slice()) });
+  const faceHasEdge = (f, a, b) => { for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length]; if ((p === a && q === b) || (p === b && q === a)) return i; } return -1; };
+  /* Diviser : ajoute un sommet au milieu de chaque arête donnée (dans toutes les faces qui la bordent). */
+  TD.polyOps = {
+    edges(F) { const seen = new Set(), out = []; for (const f of F) for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length], k = ekey(a, b); if (!seen.has(k)) { seen.add(k); out.push([a, b]); } } return out; },
+    subdivide(V0, F0, edgeList) {
+      const m = cloneMesh(V0, F0), mid = {};
+      for (const [a, b] of edgeList) {
+        const k = ekey(a, b); if (mid[k] !== undefined) continue;
+        if (!m.F.some(f => faceHasEdge(f, a, b) >= 0)) continue;
+        const A = m.V[a], B = m.V[b]; m.V.push([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]); const n = m.V.length - 1; mid[k] = n;
+        m.F = m.F.map(f => { const i = faceHasEdge(f, a, b); if (i < 0) return f; const g = f.slice(); g.splice(i + 1, 0, n); return g; });
+      }
+      return { V: m.V, F: m.F, mid };
+    },
+    /* Boucle : suit l'anneau de quadrilatères à partir d'une arête et coupe tout l'anneau en deux. */
+    loopCut(V0, F0, edge) {
+      const ring = new Map(), queue = [edge];
+      while (queue.length) {
+        const [a, b] = queue.pop(), k = ekey(a, b); if (ring.has(k)) continue; ring.set(k, [a, b]);
+        for (const f of F0) { if (f.length !== 4) continue; const i = faceHasEdge(f, a, b); if (i < 0) continue; const c = f[(i + 2) % 4], d = f[(i + 3) % 4]; if (!ring.has(ekey(c, d))) queue.push([c, d]); }
+      }
+      const r = TD.polyOps.subdivide(V0, F0, [...ring.values()]), mid = r.mid, out = [];
+      for (let fi = 0; fi < r.F.length; fi++) {
+        const f = r.F[fi], orig = F0[fi], ms = f.map((v, i) => v >= V0.length ? i : -1).filter(i => i >= 0);
+        if (orig.length === 4 && ms.length === 2 && f.length === 6) { const [i, j] = ms; out.push(f.slice(i, j + 1)); out.push(f.slice(j).concat(f.slice(0, i + 1))); }
+        else out.push(f);
+      }
+      return { V: r.V, F: out, count: ring.size };
+    },
+    normal(V, f) { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { const a = V[f[i]], b = V[f[(i + 1) % f.length]]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); } const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; },
+    /* Extruder : la face est remplacée par une copie décalée le long de sa normale, reliée par des faces latérales. */
+    extrude(V0, F0, fi, offset) {
+      const m = cloneMesh(V0, F0), f = m.F[fi]; if (!f) return m; const n = TD.polyOps.normal(m.V, f), o = offset === undefined ? 0.08 : offset, nf = [];
+      for (const i of f) { const v = m.V[i]; m.V.push([v[0] + n[0] * o, v[1] + n[1] * o, v[2] + n[2] * o]); nf.push(m.V.length - 1); }
+      const side = [];
+      for (let k = 0; k < f.length; k++) { const k2 = (k + 1) % f.length; side.push([f[k], f[k2], nf[k2], nf[k]]); }
+      m.F[fi] = nf; m.F.push(...side); return m;
+    }
+  };
   const mesh = (geo, mat, sc, pos, rot) => { const m = new THREE.Mesh(geo, mat); if (sc) m.scale.set(sc[0], sc[1], sc[2]); if (pos) m.position.set(pos[0], pos[1], pos[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); m.castShadow = true; m.receiveShadow = true; return m; };
 
   /* Canon : tube + manchon, évent, frein de bouche */
@@ -309,8 +353,115 @@
     const gb = new THREE.Box3().setFromObject(b.gunMeshes);
     const gunLen = gb.isEmpty() ? profile.gunLen : Math.max(0.8, gb.max.x - gpW.x);
     b.muzzle.position.set(gunLen, 0, 0);
-    const info = { design: true, scale: k, length: size.x * k, pivotX: tpW.x, gunX: gpW.x - tpW.x, gunY: gpW.y - profile.hullTop, gunLen };
+    const info = { design: true, scale: k, k, ox: b.root.position.x, oy: b.root.position.y, pivotY: tpW.y, length: size.x * k, pivotX: tpW.x, gunX: gpW.x - tpW.x, gunY: gpW.y - profile.hullTop, gunLen };
     return { root: b.root, info, turretPath: [1], gunPath: [1, 1], barrelPath: [1, 1, 0], muzzlePath: [1, 1, 0, 1] };
+  };
+
+
+  /* ───────────── Modules internes placés à la main ─────────────
+     design.mods = liste de { id, pre, name, g:"hull"|"turret", c:[x,y,z], h:[demi-x,demi-y,demi-z] } dans le repère du modèle
+     (caisse : mètres, +X avant, y depuis le sol ; tourelle : relatif au pivot de tourelle). Équipier : c = [x assise, hauteur de tête, z], f = hauteur du plancher, role.
+     TD.layoutMods(...) les convertit dans les repères du jeu (arena-damage.js : "h" = caisse, "t" = tourelle). */
+  TD.MODPRESETS = {
+    engine: { n: "Moteur", kind: "engine", res: 30, dense: true, vuln: 1.15, shape: "box", c: "#ff7a45" },
+    trans: { n: "Transmission", kind: "trans", res: 35, dense: true, vuln: 1.0, shape: "box", c: "#e0b341" },
+    fuel: { n: "Réservoir", kind: "fuel", res: 4, dense: false, vuln: 1.6, shape: "box", c: "#e8d44d" },
+    ammo: { n: "Soute à munitions", kind: "ammo", res: 8, dense: false, vuln: 2.3, shape: "box", c: "#ff4d4d" },
+    breech: { n: "Culasse", kind: "breech", res: 25, dense: true, vuln: 1.2, shape: "cylinder", c: "#c77dff" },
+    ring: { n: "Entraînement de tourelle", kind: "ring", res: 8, dense: false, vuln: 1.4, shape: "ring", c: "#4db4ff" },
+    stabilizer: { n: "Stabilisateur", kind: "ring", res: 12, dense: false, vuln: 1.3, shape: "cylinder", c: "#4dd9c0" },
+    vision: { n: "Périscope / optique", kind: "ring", res: 4, dense: false, vuln: 1.5, shape: "box", c: "#9be08a" },
+    radiator: { n: "Radiateur", kind: "radiator", res: 5, dense: false, vuln: 1.5, shape: "box", c: "#59d0ff" },
+    exhaust: { n: "Échappement", kind: "aux", res: 3, dense: false, vuln: 1.2, shape: "box", c: "#b0b0b0", fx: "power", w: 0.12, ig: 0.02 },
+    airfilter: { n: "Filtre à air", kind: "aux", res: 3, dense: false, vuln: 1.2, shape: "box", c: "#c9c9a6", fx: "power", w: 0.25, ig: 0 },
+    oil: { n: "Réservoir d'huile", kind: "aux", res: 4, dense: false, vuln: 1.4, shape: "box", c: "#a0703c", fx: "power", w: 0.15, ig: 0.18 },
+    apu: { n: "Groupe auxiliaire", kind: "aux", res: 10, dense: true, vuln: 1.1, shape: "box", c: "#7a8cff", fx: "turret", w: 0.25, ig: 0.06 },
+    elev: { n: "Mécanisme d'élévation", kind: "aux", res: 8, dense: true, vuln: 1.2, shape: "cylinder", c: "#d98cff", fx: "turret", w: 0.15, ig: 0 },
+    recoil: { n: "Frein de recul", kind: "aux", res: 12, dense: true, vuln: 1.1, shape: "cylinder", c: "#ff9ad5", fx: "reload", w: 0.3, ig: 0 },
+    fan: { n: "Ventilation / extracteur", kind: "aux", res: 3, dense: false, vuln: 1.3, shape: "cylinder", c: "#8fe3d0", fx: "reload", w: 0.15, ig: 0 },
+    extbottle: { n: "Bouteilles d'extincteur", kind: "aux", res: 3, dense: false, vuln: 1.4, shape: "cylinder", c: "#ff6b6b", fx: "ext", w: 1, ig: 0 },
+    radio: { n: "Poste radio", kind: "aux", res: 3, dense: false, vuln: 1.3, shape: "box", c: "#9db4c0", fx: "none", w: 0, ig: 0.03 },
+    smoke: { n: "Lance-fumigènes", kind: "aux", res: 3, dense: false, vuln: 1.3, shape: "box", c: "#d0d0d0", fx: "none", w: 0, ig: 0.05 },
+    battery: { n: "Batterie", kind: "engine", res: 6, dense: false, vuln: 1.2, shape: "box", c: "#ffd24d" },
+    crew: { n: "Équipier", kind: "crew", res: 6, dense: true, vuln: 1.8, shape: "box", c: "#5fd38a" }
+  };
+  TD.CREW_ROLES = { driver: ["Conducteur", 1.8], radio: ["Radio / mitrailleur", 1.6], gunner: ["Tireur", 1.9], loader: ["Chargeur", 1.9], commander: ["Chef de char", 1.9] };
+  TD.MODS_REQUIRED = ["engine", "trans", "breech", "ring"];      // le jeu en a besoin : on peut les déplacer, pas les supprimer
+  /* copie de arena-damage.js crewParts : silhouette assise (tête, buste, cuisses, jambes) */
+  TD.crewParts = function (cx, cz, headTop, floor) {
+    const sc = clamp((headTop - floor) / 1.25, 0.62, 1), q = v => v * sc;
+    const hd = q(0.23), nk = q(0.03), to = q(0.52), tk = q(0.15), x0 = cx - q(0.14);
+    const torsoTop = headTop - hd - nk, thighTop = torsoTop - to + tk * 0.45, kneeY = thighTop - tk * 0.9, shinH = Math.max(0.12, Math.min(q(0.42), kneeY - floor));
+    const P = [
+      { n: "head", c: [x0 + q(0.02), headTop - hd / 2, cz], h: [q(0.10), hd / 2, q(0.095)] },
+      { n: "torso", c: [x0, torsoTop - to / 2, cz], h: [q(0.13), to / 2, q(0.2)] },
+      { n: "thigh", c: [x0 + q(0.22), thighTop - tk / 2, cz], h: [q(0.27), tk / 2, q(0.18)] },
+      { n: "shin", c: [x0 + q(0.46), kneeY - shinH / 2, cz], h: [q(0.075), shinH / 2, q(0.16)] }];
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const p of P) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.c[i] - p.h[i]); hi[i] = Math.max(hi[i], p.c[i] + p.h[i]); }
+    return { parts: P, c: lo.map((v, i) => (v + hi[i]) / 2), h: lo.map((v, i) => (hi[i] - v) / 2) };
+  };
+  const r3 = v => Math.round(v * 1000) / 1000, r3a = a => a.map(r3);
+  /* Disposition de départ (mêmes proportions que le jeu), exprimée dans le repère du modèle. */
+  TD.defaultMods = function (design, D) {
+    const raw = TD.build(design, 1); raw.root.updateMatrixWorld(true);
+    const hb = new THREE.Box3().setFromObject(raw.hull), tb = new THREE.Box3().setFromObject(raw.turretMeshes);
+    const tp = design.tp || [0, 1.9], gp = design.gp || [1, 0.5], casemate = (D && D.casemate) || false;
+    const L = Math.max(1, hb.max.x - hb.min.x), W = Math.max(1, hb.max.z - hb.min.z), cx = (hb.max.x + hb.min.x) / 2, minY = hb.min.y;
+    const H = Math.max(0.8, tp[1] - minY), y0 = minY + Math.max(0.25, ((D && D.tH) || 0.8) * 0.5), hh = Math.max(0.3, tp[1] - y0);
+    const tEmpty = tb.isEmpty(), tl = tEmpty ? ((D && D.tl) || 2.2) : tb.max.x - tb.min.x, tw = tEmpty ? ((D && D.tw) || 2.2) : tb.max.z - tb.min.z, th = tEmpty ? ((D && D.th) || 0.85) : Math.max(0.5, tb.max.y - tp[1]);
+    const tcx = tEmpty ? 0 : (tb.max.x + tb.min.x) / 2 - tp[0], cb = Math.min(0.45, th * 0.5);
+    const out = [];
+    const hm = (id, pre, name, c, h) => out.push({ id, pre, name, g: "hull", c: r3a([cx + c[0], c[1], c[2]]), h: r3a(h) });
+    const tm = (id, pre, name, c, h) => out.push({ id, pre, name, g: "turret", c: r3a([tcx + c[0], c[1], c[2]]), h: r3a(h) });
+    const crew = (role, g, ccx, ccz, headTop, floor) => out.push({ id: role, pre: "crew", role, name: TD.CREW_ROLES[role][0], g, c: r3a([g === "hull" ? cx + ccx : tcx + ccx, headTop, ccz]), f: r3(floor), h: [0.3, 0.5, 0.25] });
+    hm("engine", "engine", "Moteur", [-L * 0.28, y0 + hh * 0.42, 0], [L * 0.14, hh * 0.42, W * 0.28]);
+    hm("trans", "trans", "Transmission", [L * 0.34, y0 + hh * 0.3, 0], [L * 0.09, hh * 0.3, W * 0.2]);
+    hm("fuelL", "fuel", "Réservoir G", [-L * 0.02, y0 + hh * 0.25, -W * 0.36], [L * 0.12, hh * 0.25, W * 0.07]);
+    hm("fuelR", "fuel", "Réservoir D", [-L * 0.02, y0 + hh * 0.25, W * 0.36], [L * 0.12, hh * 0.25, W * 0.07]);
+    const bh = Math.min(0.42, hh * 0.42), hullHead = Math.min(tp[1] - 0.08, y0 + hh * 0.55 + bh);
+    crew("driver", "hull", L * 0.3, -W * 0.22, hullHead, y0); crew("radio", "hull", L * 0.3, W * 0.22, hullHead, y0);
+    if (!casemate) { hm("rackH", "ammo", "Soute coque", [L * 0.1, y0 + hh * 0.22, W * 0.3], [L * 0.07, hh * 0.22, W * 0.07]); hm("rackH2", "ammo", "Soute coque", [L * 0.1, y0 + hh * 0.22, -W * 0.3], [L * 0.07, hh * 0.22, W * 0.07]); }
+    const tHead = tp[1] + th * 0.35 + cb, tFloor = y0;
+    crew("gunner", "turret", tl * 0.02, -tw * 0.24, th * 0.35 + cb, y0 - tp[1]); crew("loader", "turret", tl * 0.02, tw * 0.24, th * 0.35 + cb, y0 - tp[1]); crew("commander", "turret", -tl * 0.22, tw * 0.2, th * 0.35 + cb, y0 - tp[1]);
+    tm("breech", "breech", "Culasse", [tl * 0.05, gp[1], 0], [tl * 0.14, Math.min(0.2, th * 0.18), Math.min(0.18, tw * 0.12)]);
+    tm("ring", "ring", "Entraînement de tourelle", [0, 0.06, 0], [tl * 0.38, 0.1, tw * 0.38]);
+    if (casemate) { tm("rackT", "ammo", "Soute", [-tl * 0.34, th * 0.25, tw * 0.28], [tl * 0.08, th * 0.22, tw * 0.1]); tm("rackT2", "ammo", "Soute", [-tl * 0.34, th * 0.25, -tw * 0.28], [tl * 0.08, th * 0.22, tw * 0.1]); }
+    else tm("rackT", "ammo", "Soute tourelle", [-tl * 0.34, th * 0.3, 0], [tl * 0.1, th * 0.25, tw * 0.28]);
+    tm("recoil", "recoil", "Frein de recul", [tl * 0.2, gp[1] + 0.22, 0], [tl * 0.1, 0.08, 0.08]);
+    tm("elev", "elev", "Mécanisme d'élévation", [tl * 0.02, gp[1] - 0.25, tw * 0.1], [0.1, 0.1, 0.1]);
+    tm("fan", "fan", "Ventilation / extracteur", [-tl * 0.1, th * 0.55, -tw * 0.18], [0.1, 0.06, 0.1]);
+    tm("stabilizer", "stabilizer", "Stabilisateur", [0, th * 0.12, 0], [tl * 0.18, 0.12, tw * 0.18]);
+    hm("vision", "vision", "Périscope / optique", [L * 0.05, minY + H * 0.8, 0], [0.18, 0.16, W * 0.1]);
+    hm("radiator", "radiator", "Radiateur", [-L * 0.46, y0 + hh * 0.5, 0], [L * 0.04, hh * 0.35, W * 0.3]);
+    hm("exhaust", "exhaust", "Échappement", [-L * 0.47, y0 + hh * 0.75, W * 0.3], [L * 0.03, hh * 0.1, W * 0.05]);
+    hm("airfilter", "airfilter", "Filtre à air", [-L * 0.33, y0 + hh * 0.85, -W * 0.3], [L * 0.05, hh * 0.1, W * 0.07]);
+    hm("oil", "oil", "Réservoir d'huile", [-L * 0.2, y0 + hh * 0.2, 0], [L * 0.05, hh * 0.15, W * 0.12]);
+    hm("extbottle", "extbottle", "Bouteilles d'extincteur", [L * 0.18, y0 + hh * 0.7, W * 0.12], [L * 0.03, hh * 0.1, W * 0.04]);
+    hm("battery", "battery", "Batterie", [-L * 0.11, y0 + hh * 0.62, 0], [L * 0.08, hh * 0.14, W * 0.18]);
+    return out;
+  };
+  /* Conversion modèle → jeu. info vient de TD.template (k, ox, oy, pivotX, pivotY). */
+  TD.layoutMods = function (profile, design, info) {
+    if (!design || !Array.isArray(design.mods) || !design.mods.length || !info || !info.k) return null;
+    const k = info.k, tuX = profile.tu.x, hullTop = profile.hullTop, out = [];
+    for (const m of design.mods) {
+      const pr = TD.MODPRESETS[m.pre]; if (!pr || !Array.isArray(m.c) || m.c.length < 3) continue;
+      const hull = m.g !== "turret", cv = (x, y, z) => hull ? [k * x + info.ox, k * y + info.oy, k * z] : [info.pivotX + k * x - tuX, info.pivotY + k * y - hullTop, k * z];
+      const e = { id: String(m.id), kind: pr.kind, label: String(m.name || pr.n), frame: hull ? "h" : "t", res: pr.res, dense: pr.dense, vuln: pr.vuln, shape: pr.shape };
+      if (m.pre === "ammo") { e.vuln = hull ? 2.4 : 2.2; if (m.cap > 0) e.cap = Math.min(200, Math.round(m.cap)); }
+      if (pr.fx) { e.fx = pr.fx; e.w = pr.w; e.ig = pr.ig; }
+      if (m.pre === "crew") {
+        if (!TD.CREW_ROLES[m.role]) continue;
+        const a = cv(m.c[0], m.c[1], m.c[2]), fl = cv(m.c[0], m.f === undefined ? m.c[1] - 1.25 : m.f, m.c[2]);
+        e.role = m.role; e.vuln = TD.CREW_ROLES[m.role][1]; e.seat = { cx: a[0], cz: a[2], headTop: a[1], floor: fl[1] };
+        e.c = a; e.h = [0.3, 0.5, 0.25];
+      } else {
+        const h = m.h || [0.2, 0.2, 0.2]; e.c = cv(m.c[0], m.c[1], m.c[2]); e.h = h.map(v => Math.max(0.08, k * Math.abs(v)));
+      }
+      out.push(e);
+    }
+    return out;
   };
 
   /* ───────────── Pièces : fabrique ───────────── */

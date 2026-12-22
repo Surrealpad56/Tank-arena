@@ -630,6 +630,7 @@ const SecSettings = {
         <div class="field"><div><b>Compteur d'images par seconde</b></div>${tg("showFps")}</div>
         <div class="field"><div><b>Effets cinématiques</b><small>Bloom, occlusion ambiante, étalonnage, grain (qualité Moyenne ou plus)</small></div>${tg("post")}</div>
         <div class="field"><div><b>Résolution dynamique</b><small>Baisse l'échelle de rendu si la fluidité chute, la remonte ensuite</small></div>${tg("dynres")}</div>
+        <div class="field"><div><b>Caméra d'impact</b><small>Quand votre obus pénètre un char : vue radiographique, modules et munitions visibles</small></div>${tg("killcam")}</div>
         <div class="field"><div><b>Météo animée</b><small>Nuages, pluie, neige, foudre, vent</small></div>${tg("weatherFx")}</div>
         <div class="field"><div><b>Mode sans échec graphique</b><small>Désactive tous les effets avancés si l'écran est noir, blanc ou saccadé</small></div><button class="toggle ${Settings.safe() ? "on" : ""}" data-a="safe"></button></div></div></div>
       <div class="card" style="margin-top:18px"><h3>Contrôles et son</h3><div class="body">

@@ -59,7 +59,13 @@ const Dmg = (function () {
   D.build = function (tank) {
     const P = tank.profile, tu = P.tu, H = P.hullTop, L = P.L, W = P.W, mods = [];
     const y0 = Math.max(0.25, (P.trackH || 0.5) * 0.5), hh = Math.max(0.3, H - y0);
+    const CM = Array.isArray(P.designMods) && P.designMods.length ? Object.fromEntries(P.designMods.map(m => [m.id, m])) : null, made = new Set();   // modules placés à la main (Atelier)
+    const REQ = ["engine", "trans", "breech", "ring"];
     const mk = (id, kind, label, frame, c, h, o = {}) => {
+      made.add(id);
+      const cm = CM && CM[id];
+      if (CM && !cm && !REQ.includes(id) && kind !== "crew") return null;      // supprimé dans l'Atelier
+      if (cm && kind !== "crew") { kind = cm.kind; label = cm.label; frame = cm.frame; c = cm.c; h = cm.h; o = Object.assign({}, o, { res: cm.res, dense: cm.dense, vuln: cm.vuln, shape: cm.shape, fx: cm.fx, w: cm.w, ig: cm.ig, cap: cm.cap }); }
       const entry = Object.assign({
         id, kind, label, frame, c, h: h.map(v => Math.max(0.08, v)), hp: 1,
         dense: true, res: 10, shape: "box", vuln: 1, present: true, role: null,
@@ -82,6 +88,8 @@ const Dmg = (function () {
     const bh = Math.min(0.42, hh * 0.42);
     const hullHead = Math.min(H - 0.08, y0 + hh * 0.55 + bh);
     const crew = (id, role, frame, cx, cz, headTop, floor, vuln) => {
+      const cm = CM && CM[id], s = cm && cm.seat;
+      if (s) { cx = s.cx; cz = s.cz; headTop = s.headTop; floor = s.floor; frame = cm.frame; }
       const g = crewParts(cx, cz, headTop, floor);
       return mk(id, "crew", ROLE_FR[role], frame, g.c, g.h, { role, res: 6, vuln, shape: "box", parts: g.parts });
     };
@@ -110,7 +118,21 @@ const Dmg = (function () {
     mk("vision", "ring", "Periscope / optique", "h", [L * 0.05, H * 0.8, 0], [0.18, 0.16, W * 0.1], { res: 4, dense: false, vuln: 1.5, shape: "box" });
     mk("battery", "engine", "Batterie", "h", [-L * 0.11, y0 + hh * 0.62, 0], [L * 0.08, hh * 0.14, W * 0.18], { res: 6, dense: false, vuln: 1.2, shape: "box" });
 
-    return { mods, fill: 1, fire: null, extinguisher: 5, reloadMult: 1, xray: null, byId: Object.fromEntries(mods.map(m => [m.id, m])) };
+    if (CM) for (const cm of P.designMods) if (!made.has(cm.id) && cm.kind !== "crew") mk(cm.id, cm.kind, cm.label, cm.frame, cm.c, cm.h, { res: cm.res, dense: cm.dense, vuln: cm.vuln, shape: cm.shape, fx: cm.fx, w: cm.w, ig: cm.ig, cap: cm.cap });
+    // — Munitions à l'unité : chaque obus (et sa charge, pour les canons à chargement séparé) occupe un emplacement
+    let cal = tank.caliber || Object.values((tank._tankModules || {}).ammo || {})[0]?.caliber || 75; if (cal > 250) cal /= 10;   // (une donnée du catalogue donne 500 pour 50 mm)
+    const split = P.splitAmmo === true || (P.splitAmmo == null && cal >= 122);      // chargement séparé : obus + charge (122, 125, 152 mm…)
+    // Nombre total de munitions réaliste selon le calibre (≈ 70 à 75 mm, 40 à 122 mm), réparti entre les soutes selon leur volume ;
+    // une soute dont le concepteur a fixé « cap » dans l'Atelier garde cette valeur.
+    const racks = mods.filter(m => m.kind === "ammo"), vol = m => Math.max(1e-4, 8 * m.h[0] * m.h[1] * m.h[2]);
+    const fixed = racks.filter(m => m.cap > 0), free = racks.filter(m => !(m.cap > 0));
+    const want = Math.round(clamp(70 * Math.pow(75 / cal, 1.3), 25, 150)), rest = Math.max(free.length * 2, want - fixed.reduce((n, m) => n + m.cap, 0)), vsum = free.reduce((n, m) => n + vol(m), 0);
+    let total = 0;
+    for (const m of racks) {
+      m.cap = m.cap > 0 ? Math.min(200, m.cap | 0) : Math.max(2, Math.round(rest * vol(m) / vsum));
+      m.rounds = Array.from({ length: m.cap }, () => ({ s: 1, c: 1 })); total += m.cap;
+    }
+    return { mods, split, cal, total, left: total, fill: 1, fire: null, extinguisher: 5, reloadMult: 1, xray: null, byId: Object.fromEntries(mods.map(m => [m.id, m])) };
   };
 
   /* ───── Géométrie : repères coque / tourelle ───── */
@@ -176,6 +198,26 @@ const Dmg = (function () {
   function hurt(ctx, m, amount) {
     if (m.hp <= 0) return; m.hp = Math.max(0, m.hp - amount); ctx.touched.add(m);
   }
+  /* Munitions à l'unité : n emplacements touchés dans la soute m, avec une énergie e (0..1).
+     L'obus peut être détruit, la charge s'enflammer ; l'explosion de la soute se décide à la fin de l'impact (resolveAmmo). */
+  function ammoHit(ctx, m, n, e) {
+    const R = m.rounds; if (!R || !R.length) { hurt(ctx, m, 0.5); return; }
+    ctx.touched.add(m);
+    for (let k = 0; k < n; k++) {
+      const r = R[Math.floor(rnd() * R.length)]; if (!r.s && !r.c) continue;
+      if (r.c && rnd() < (ctx.split ? 0.25 : 0.5) + 0.45 * e) { r.c = 0; ctx.ign++; }
+      if (r.s && rnd() < 0.55 + 0.4 * e) r.s = 0;
+      if (!ctx.split && (!r.c || !r.s)) { r.s = 0; r.c = 0; }
+    }
+    const usable = R.reduce((a, r) => a + (r.s && r.c ? 1 : 0), 0);
+    m.hp = Math.min(m.hp, Math.max(0, 0.12 + 0.88 * usable / R.length));
+  }
+  function resolveAmmo(ctx, I) {
+    if (!(ctx.ign > 0) || ctx.detonated) return;
+    const pDet = 1 - Math.exp(-(ctx.split ? 0.16 : 0.32) * ctx.ign * (0.35 + 0.65 * I.fill));
+    if (rnd() < pDet) { ctx.detonated = true; ctx.notes.push("Détonation des munitions"); }
+    else { ctx.notes.push(ctx.ign + (ctx.split ? " charge(s) enflammée(s)" : " cartouche(s) enflammée(s)")); if (rnd() < 0.6) ignite(ctx); }
+  }
   function killMod(ctx, m) { if (m.hp > 0) { m.hp = 0; ctx.touched.add(m); } }
   /* Équipier touché : tête et buste sont mortels ; les jambes blessent (deux touches = hors de combat, un gros calibre tue) */
   function crewHit(ctx, m, part, how, e) {
@@ -202,8 +244,10 @@ const Dmg = (function () {
         break;
       case "engine": hurt(ctx, m, (0.05 + 0.1 * e) * vuln); if (rnd() < 0.012 * e * vuln) ignite(ctx); break;
       case "trans": hurt(ctx, m, (0.04 + 0.08 * e) * vuln); break;
+      case "radiator": hurt(ctx, m, (0.07 + 0.12 * e) * vuln); break;
       case "fuel": hurt(ctx, m, (0.08 * e + 0.02) * vuln); if (rnd() < 0.008 + 0.02 * e * vuln) ignite(ctx); break;
-      case "ammo": hurt(ctx, m, 0.05 * vuln); rackBoom(ctx, 0.025 + 0.07 * e * vuln); break;
+      case "ammo": ammoHit(ctx, m, e > 0.7 ? 2 : 1, e); break;
+      case "aux": hurt(ctx, m, (0.08 + 0.12 * e) * vuln); if (m.ig && rnd() < m.ig * e * vuln) ignite(ctx); break;
       case "breech": hurt(ctx, m, (0.03 + 0.06 * e) * vuln); break;
       case "ring": hurt(ctx, m, 0.04 * e * vuln); break;
     }
@@ -216,9 +260,11 @@ const Dmg = (function () {
       case "engine": { const f = clamp(E / (m.res * vuln), 0.25, 1.4); hurt(ctx, m, f * 0.75); if (rnd() < 0.12 * Math.min(1, f) * vuln) ignite(ctx); return E - m.res * 0.6 * vuln; }
       case "trans": { const f = clamp(E / (m.res * vuln), 0.25, 1.4); hurt(ctx, m, f * 0.75); return E - m.res * 0.6 * vuln; }
       case "fuel": hurt(ctx, m, 0.7 * vuln); if (rnd() < 0.22 * vuln) ignite(ctx); return E - m.res * vuln;
-      case "ammo": hurt(ctx, m, 0.5 * vuln); rackBoom(ctx, 0.55 * vuln); return E - m.res * vuln;
+      case "ammo": ammoHit(ctx, m, 2, 0.8); return E - m.res * vuln;
+      case "aux": hurt(ctx, m, 0.8 * vuln); if (m.ig && rnd() < m.ig * 3) ignite(ctx); return E - m.res * vuln;
       case "breech": hurt(ctx, m, clamp(E / 60, 0.3, 1.2) * 0.9 * vuln); return E - m.res * vuln;
       case "ring": hurt(ctx, m, 0.5 * vuln); return E - m.res * vuln;
+      case "radiator": hurt(ctx, m, 0.8 * vuln); return E - m.res * vuln * 0.7;
     }
     return E;
   }
@@ -264,7 +310,7 @@ const Dmg = (function () {
   D.penetrate = function (tank, shell, info, res) {
     const I = tank.int; if (!I) return null;
     const fc = frameCtx(tank), cal = shell.caliber || 75;
-    const ctx = { tank, fc, cal, touched: new Set(), segs: [], fill: I.fill, ignited: false, detonated: false, notes: [] };
+    const ctx = { tank, fc, cal, touched: new Set(), segs: [], fill: I.fill, split: I.split, ign: 0, ignited: false, detonated: false, notes: [] };
     const before = I.mods.map(m => m.hp);
     const d = info.dirH, o0 = add(info.entryH, d, -0.04);
     const kind = kindOf(shell), pen = res.pen || 0, eff = Math.max(1, res.effective || info.baseArmor);
@@ -282,8 +328,9 @@ const Dmg = (function () {
       for (const h of hits) {
         const m = h.m;
         if (m.kind === "crew") crewHit(ctx, m, h.part || "torso", "jet", 1);
-        else if (m.kind === "ammo") { hurt(ctx, m, 0.6); rackBoom(ctx, 0.8); }
+        else if (m.kind === "ammo") ammoHit(ctx, m, Math.max(2, Math.ceil(((m.rounds && m.rounds.length) || 6) * 0.35)), 0.95);
         else if (m.kind === "fuel") { hurt(ctx, m, 0.7); if (rnd() < 0.3) ignite(ctx); }
+        else if (m.kind === "radiator") hurt(ctx, m, 0.9);
         else if (m.kind === "engine") { hurt(ctx, m, 0.8); if (rnd() < 0.12) ignite(ctx); }
         else hurt(ctx, m, 0.8);
         if (ctx.detonated) { stop = h.t0; break; }
@@ -333,6 +380,7 @@ const Dmg = (function () {
       burst(ctx, entry, 3 + Math.round(cal * 0.08 * Math.min(2, ratio)), 2.0, d, 0, 0.44);
     }
 
+    resolveAmmo(ctx, I);
     // — Conséquences —
     const changes = [];
     I.mods.forEach((m, i) => { if (m.hp < before[i]) changes.push({ m, from: before[i], to: m.hp }); });
@@ -364,14 +412,43 @@ const Dmg = (function () {
 
     // — Propulsion : moteur OU transmission détruit = plus d'avancement
     const eng = M.engine.hp, tr = M.trans.hp;
-    tank.engineHealth = (eng <= 0 || tr <= 0) ? 0 : Math.round(100 * Math.min(eng, 0.3 + 0.7 * tr));
+    // radiateur(s) abîmé(s) : surchauffe, le moteur perd jusqu'à 45 % de sa puissance
+    let rad = 1; for (const m of I.mods) if (m.kind === "radiator") rad = Math.min(rad, Math.max(0, m.hp));
+    tank.engineHealth = (eng <= 0 || tr <= 0) ? 0 : Math.round(100 * Math.min(eng, 0.3 + 0.7 * tr) * (0.55 + 0.45 * rad));
     tank.modules.engine = driverOk && eng > 0 && tr > 0;
     if (!driverOk) tank.engineHealth = 0;
 
     // — Tourelle : bague détruite = plus de rotation
     const ringMult = M.ring.hp <= 0 ? 0 : M.ring.hp < 1 ? 0.3 : 1;
     tank.turretSpeedMult = (M.gunner.hp > 0 ? 1 : 0) * ringMult * (M.gunner.hp > 0 ? 0.65 + 0.35 * M.gunner.hp : 1);
+    // — Équipements annexes (échappement, filtre, groupe auxiliaire, frein de recul…) : chacun pèse sur une fonction
+    let pw = 1, rl = 0, tu = 0;
+    for (const m of I.mods) if (m.kind === "aux") {
+      const dmg = 1 - Math.max(0, m.hp);
+      if (m.fx === "power") pw -= m.w * dmg; else if (m.fx === "reload") rl += m.w * dmg; else if (m.fx === "turret") tu += m.w * dmg;
+      else if (m.fx === "ext" && m.hp <= 0) I.extinguisher = 0;
+    }
+    if (tank.engineHealth > 0) tank.engineHealth = Math.round(tank.engineHealth * Math.max(0.3, pw));
+    I.reloadMult *= (1 + rl) * (I.split ? 1.2 : 1);      // chargement séparé : un peu plus lent
+    tank.turretSpeedMult *= Math.max(0.3, 1 - tu);
   };
+  /* Munitions restantes : emplacements dont l'obus ET la charge sont intacts */
+  D.ammoInfo = tank => {
+    const I = tank.int, r = { left: 0, shells: 0, charges: 0, total: 0, split: false };
+    if (!I) return r; r.split = !!I.split;
+    for (const m of I.mods) if (m.rounds) for (const q of m.rounds) { r.total++; if (q.s) r.shells++; if (q.c) r.charges++; if (q.s && q.c) r.left++; }
+    return r;
+  };
+  D.ammoLeft = tank => D.ammoInfo(tank).left;
+  /* Tire un coup : retire une munition utilisable (soutes de tourelle d'abord). Faux s'il n'en reste plus. */
+  D.consume = tank => {
+    const I = tank.int; if (!I || !I.total) return true;
+    const racks = I.mods.filter(m => m.rounds).sort((a, b) => (a.frame === "t" ? 0 : 1) - (b.frame === "t" ? 0 : 1));
+    for (const m of racks) for (let i = m.rounds.length - 1; i >= 0; i--) if (m.rounds[i].s && m.rounds[i].c) { m.rounds.splice(i, 1); I.left--; I.fill = Math.max(0.1, (D.ammoInfo(tank).total) / I.total); return true; }
+    return false;
+  };
+  D.refill = tank => { const I = tank.int; if (!I) return; for (const m of I.mods) if (m.rounds) m.rounds = Array.from({ length: m.cap }, () => ({ s: 1, c: 1 })); I.fill = 1; };
+  D.wipeAmmo = tank => { const I = tank.int; if (I) for (const m of I.mods) if (m.rounds) for (const q of m.rounds) { q.s = 0; q.c = 0; } };
   D.crewAlive = tank => tank.int.mods.filter(m => m.kind === "crew" && m.hp > 0).length;
   D.crewTotal = tank => tank.int.mods.filter(m => m.kind === "crew").length;
 
@@ -457,6 +534,18 @@ const Dmg = (function () {
       const edge = new THREE.LineSegments(new THREE.EdgesGeometry(base), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false, fog: false })); edge.renderOrder = 997; mesh.add(edge);
       if (m.frame === "h") { mesh.position.set(m.c[0], m.c[1], m.c[2]); hullG.add(mesh); } else { mesh.position.set(m.c[0] + (tank.profile.tu.x - tank.profile.pivotX), m.c[1], m.c[2]); turG.add(mesh); }
       items.push({ m: m._m || m, mesh });
+      // munitions : un petit cube par emplacement (vert = obus et charge intacts, orange = charge brûlée, rouge = obus détruit)
+      if (m.rounds && m.rounds.length) {
+        const n = m.rounds.length, nx = Math.max(1, Math.ceil(Math.sqrt(n * (m.h[0] / Math.max(0.05, m.h[2]))))), nz = Math.ceil(n / nx);
+        m.rounds.forEach((r, i) => {
+          const dot = new THREE.Mesh(BOXG, new THREE.MeshBasicMaterial({ color: 0x5fd38a, transparent: true, opacity: 0.95, depthTest: false, fog: false }));
+          const gx = i % nx, gz = Math.floor(i / nx), sx = (m.h[0] * 2) / nx, sz = (m.h[2] * 2) / nz;
+          dot.scale.set(sx * 0.62, m.h[1] * 1.5, sz * 0.62); dot.position.set(m.c[0] - m.h[0] + sx * (gx + 0.5), m.c[1], m.c[2] - m.h[2] + sz * (gz + 0.5) + (m.frame === "h" ? 0 : 0));
+          dot.renderOrder = 998; dot.frustumCulled = false;
+          if (m.frame === "h") hullG.add(dot); else { dot.position.x += tank.profile.tu.x - tank.profile.pivotX; turG.add(dot); }
+          items.push({ r, dot });
+        });
+      }
     }
     World.S.scene.add(root); I.xray = { root, hullG, turG, items, life: seconds || 8 };
   };
@@ -464,6 +553,7 @@ const Dmg = (function () {
     const x = tank.int && tank.int.xray; if (!x) return;
     World.S.scene.remove(x.root);
     x.items.forEach(i => {
+      if (i.dot) { i.dot.material.dispose(); return; }
       // EdgesGeometry est construite à partir de base : il faut libérer les deux géométries.
       const edge = i.mesh.children && i.mesh.children[0];
       if (edge) { edge.geometry.dispose(); edge.material.dispose(); }
@@ -474,7 +564,7 @@ const Dmg = (function () {
   D.update = function (dt) {
     for (let i = tr.length - 1; i >= 0; i--) { const t = tr[i]; t.life -= dt; t.ln.material.opacity = clamp(t.life / 1.2, 0, 1); if (t.life <= 0) { World.S.scene.remove(t.ln); t.ln.geometry.dispose(); t.ln.material.dispose(); tr.splice(i, 1); } }
     for (const it of items) if (it instanceof Tank && it.int && it.int.xray) {
-      const x = it.int.xray; x.life -= dt; if (x.life <= 0 || it.destroyed && x.life < 5) { D.hideXray(it); continue; }
+      const x = it.int.xray; x.life -= dt; if (x.life <= 0 || it.destroyed && x.life < 5 && !x.keep) { D.hideXray(it); continue; }
       const P = it.profile, ry = relYawOf(it);
       const gy = (it.gz || 0) * PX;
       const pit = (it.pitch || 0) + (it.accPitch || 0);
@@ -484,7 +574,7 @@ const Dmg = (function () {
       x.root.rotation.set(rol, Math.PI / 2 - it.alphaTank, pit);
       x.hullG.rotation.set(0, 0, 0);
       x.turG.position.set(P.pivotX, P.hullTop, 0); x.turG.rotation.y = -ry;
-      for (const i of x.items) i.mesh.material.color.setHex(stCol(i.m));
+      for (const i of x.items) { if (i.dot) i.dot.material.color.setHex(i.r.s && i.r.c ? 0x5fd38a : i.r.s ? 0xffb000 : 0xff5a44); else i.mesh.material.color.setHex(stCol(i.m)); }
     }
   };
 

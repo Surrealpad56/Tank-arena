@@ -636,7 +636,8 @@ const HUD = (function () {
       sc.classList.remove("possible", "uncertain", "blocked"); if (penState) sc.classList.add(penState.kind);
       el["sc-dist"].textContent = aim.kind === "none" ? "—" : Math.round(aim.dist) + " m";
       el["sc-el"].textContent = (t.gunElevation >= 0 ? "+" : "−") + Math.abs(t.gunElevation).toFixed(1) + "°";
-      el["sc-ammo"].textContent = t.currentAmmo || "—";
+      { const ai = t.int && typeof Dmg !== "undefined" ? Dmg.ammoInfo(t) : null;
+        el["sc-ammo"].textContent = (t.currentAmmo || "—") + (ai && ai.total ? (ai.split ? " · " + ai.shells + " obus / " + ai.charges + " charges" : " · " + ai.left) : ""); }
       el["sc-zoom"].textContent = "×" + (Cam.fovBase / Math.max(1, cam.fov)).toFixed(1);
       if (H._scopeW !== innerWidth + "x" + innerHeight) H.buildScope();
     }

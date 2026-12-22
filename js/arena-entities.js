@@ -469,7 +469,7 @@ class Tank extends Item {
     if (up > 0) this.speed *= 1 - Math.min(0.5, Math.abs(tn)) * 0.08;      // montée : la vitesse chute
     else if (up < 0) this.speed *= 1 + Math.min(0.5, Math.abs(tn)) * 0.012; // descente : léger gain
     if (Math.abs(tn) > 0.6) this.speed -= tn * 0.02;                        // trop raide : le char glisse
-    // L'eau réduit légèrement la motricité, sans freiner brutalement le char à chaque tick.
+    if (inShallowWater(this.x, this.y)) this.speed *= 0.955;
   }
   /* altitude sous la coque + tangage / roulis (aussi utilisé par les chars distants) */
   _pose() {
@@ -493,18 +493,6 @@ class Tank extends Item {
     if (this.int && this.int.fire && Math.random() < 0.7) FX.fire(wx - Math.sin(this.alphaTank) * P.L * 0.3, gy + P.hullTop + 0.3, wz + Math.cos(this.alphaTank) * P.L * 0.3, 0.8);
     if (this.engineHealth < 50 && Math.random() < 0.3) FX.damageSmoke(wx - Math.sin(this.alphaTank) * P.L * 0.35, gy + P.hullTop + 0.2, wz + Math.cos(this.alphaTank) * P.L * 0.35, this.engineHealth < 20);
     Look.Tracks.mark(this, this.speed);
-    if (inShallowWater(this.x, this.y) && Math.abs(this.speed) > 0.9) {
-      this._waterFxTimer = (this._waterFxTimer || 0) - dt;
-      if (this._waterFxTimer <= 0) {
-        const fx = Math.sin(this.alphaTank), fz = -Math.cos(this.alphaTank), rx = Math.cos(this.alphaTank), rz = Math.sin(this.alphaTank);
-        for (const side of [-1, 1]) {
-          const sx = wx - fx * P.L * 0.24 + rx * side * P.W * 0.42;
-          const sz = wz - fz * P.L * 0.24 + rz * side * P.W * 0.42;
-          FX.waterSplash(sx, -0.02, sz, Math.abs(this.speed), fx, fz);
-        }
-        this._waterFxTimer = 0.16;
-      }
-    } else this._waterFxTimer = 0;
     const shown = !this.view || !this.view.root || this.view.root.visible;
     if (shown && Math.abs(this.speed) > 0.6) {
       this.dustTimer += Math.abs(this.speed);
@@ -529,7 +517,6 @@ class Tank extends Item {
   _throttle(target) {
     if (!this.modules.engine || this.engineHealth <= 0 || this._flipT > 0) return;
     this._driven = true; this._brk = Math.max(0, this._brk - 0.1);
-    if (inShallowWater(this.x, this.y)) target *= 0.82;
     const em = clamp(this.engineHealth / 100, 0.15, 1), v = Math.abs(this.speed) * 3.333;
     const sp = this.speed;
     if (Math.abs(target) < 1e-4) return this._coast();
@@ -625,7 +612,7 @@ class Tank extends Item {
      sont traités l'un après l'autre. Durée d'un élément = poids × (0,35 + 0,65 × dégâts) ; une réparation
      moyenne dure ≈ 30 s et le total est plafonné à 60 s (tout est alors accéléré proportionnellement). */
   _buildRepairJobs() {
-    const W = { track: 14, engine: 20, trans: 17, breech: 16, ring: 13, battery: 10, vision: 7, stabilizer: 9, fuel: 12, ammo: 13, crew: 11 };
+    const W = { track: 14, engine: 20, trans: 17, breech: 16, ring: 13, battery: 10, radiator: 9, vision: 7, stabilizer: 9, fuel: 12, ammo: 13, crew: 11 };
     const jobs = [];
     const add = (id, label, kind, dmg, extra) => jobs.push(Object.assign({ id, label, kind, sec: (W[kind] || 15) * (0.35 + 0.65 * Math.max(0, Math.min(1, dmg))) }, extra));
     if (this.modules && !this.modules.trackLeft) add("trackL", "Chenille gauche", "track", 1);
@@ -680,13 +667,15 @@ class Tank extends Item {
   /* Le canon est-il aligné (écart en radians) sur l'azimut demandé ? */
   fire() {
     if (this.destroyed || !this.modules.canon || this.reload > 0 || this.crewAlive <= 0 || !this.modules.crew.gunner) return false;
+    if (!this.isEnemy && this.int && Dmg.ammoLeft(this) <= 0) { this._ev("ammo", "Plus de munitions utilisables"); return false; }   // munitions finies pour le joueur
     const data = getAmmoData(this.currentAmmo, this._tankModules);
     const baseSec = Math.max(1.5, this._tankModules.reloadSec || (4 + data.caliber * 0.045));   // jamais de rechargement quasi nul
     const loaderP = this.modules.crew.loader ? 1 : 2.5;
     const crewR = this.crewAlive / Object.keys(this.modules.crew).length, crewP = crewR < 1 ? 1 + (1 - crewR) * 1.5 : 1;
     const diffMult = this.isEnemy ? (diffTier() === "easy" ? 1.35 : diffTier() === "hard" ? 0.9 : 1) : 1;
     this.reload = Math.round(baseSec * crewP * loaderP * 60 * diffMult * (this.int ? this.int.reloadMult : 1));
-    if (this.int) this.int.fill = Math.max(0.25, this.int.fill - 0.025); this.reloadMax = this.reload;
+    if (this.int && !Dmg.consume(this) && this.isEnemy) Dmg.refill(this);      // les bots ne tombent jamais à sec
+    this.reloadMax = this.reload;
     this.recoilOffset = Math.min(0.9, data.caliber * 0.0075);
     const muz = this.muzzleState();
     // dispersion
@@ -740,7 +729,7 @@ class Tank extends Item {
   /* Dégâts internes : voir arena-damage.js */
   _interior(shell, info, res, lcl, mineS) {
     const out = Dmg.penetrate(this, shell, info, res); if (!out) return;
-    if (lcl || mineS) { HUD.report(out.rep, lcl ? "in" : "out"); if (mineS && !this.destroyed) Dmg.showXray(this, 8); }
+    if (lcl || mineS) { HUD.report(out.rep, lcl ? "in" : "out"); if (mineS && !this.destroyed) Dmg.showXray(this, 8); if (mineS && typeof Killcam !== "undefined") Killcam.start(this, out.rep); }
     if (lcl) HUD.reportIncoming(out.rep);
     if (mineS) HUD.reportOutgoing(out.rep);
     if (lcl) for (const c of out.rep.changes) this._ev(c.m.kind === "crew" ? "crew" : "module", c.m.kind === "crew" ? (c.to <= 0 ? c.m.label + " hors de combat" : c.m.label + " blessé") + (c.m.lastPart ? " (" + c.m.lastPart + ")" : "") : c.m.label + (c.to <= 0 ? " détruit" : " endommagé"));
@@ -751,6 +740,7 @@ class Tank extends Item {
   _ammoRack() {
     for (const k of Object.keys(this.modules.crew)) this.modules.crew[k] = false;
     if (this.int) for (const m of this.int.mods) if (m.kind === "crew" || m.kind === "ammo") m.hp = 0;
+    if (this.int) Dmg.wipeAmmo(this);
     this._ev("killed"); this._destroyTank(true);
   }
   _destroyTank(big) {

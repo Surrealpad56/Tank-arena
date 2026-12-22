@@ -838,12 +838,15 @@
         const profile = getTankProfile(key), tpl = global.TankDesigns.template(profile, dsg);
         if (tpl) {
           const i = tpl.info; profile.pivotX = i.pivotX; profile.gunX = i.gunX; profile.gunY = i.gunY; profile.gunLen = i.gunLen;
+          profile.designMods = global.TankDesigns.layoutMods(profile, dsg, i);
+          profile.splitAmmo = dsg.meta && typeof dsg.meta.split === "boolean" ? dsg.meta.split : null;      // null = automatique (calibre ≥ 120 mm)      // modules placés à la main dans l'Atelier (ou null = disposition par défaut)
           modelState[key] = { status: "ready", tpl, designId: dsg.id + ":" + dsg.updated, promise: Promise.resolve(true) };
           console.log("[TankModels] char de l'Atelier :", key, dsg.name, i);
           return modelState[key].promise;
         }
       } catch (e) { console.warn("[TankModels] design invalide", key, e); }
     }
+    try { const pf = getTankProfile(key); pf.designMods = null; pf.splitAmmo = null; } catch (e) { }
     const man = (global.TANK_MODEL_MANIFEST || {})[key];
     if (!man || !man.file) return Promise.resolve(false);
     const st = modelState[key];
