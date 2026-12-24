@@ -450,14 +450,7 @@ class Tank extends Item {
     else if (!this.modules.trackRight) this.angularVelocity = clamp(this.angularVelocity, -0.06, 0);
     if (!this.modules.trackLeft || !this.modules.trackRight) this.speed *= 0.995;
     this.x = clamp(this.x, 50, MAP_WIDTH - 50); this.y = clamp(this.y, 50, MAP_HEIGHT - 50);
-    const m = this.collideMargin;
-    if (obstacleBlocksPoint(this.x, this.y, m)) {
-      if (this._tripCheck(true)) return;
-      this.lat *= -0.1;
-      const blockX = obstacleBlocksPoint(prevX, this.y, m), blockY = obstacleBlocksPoint(this.x, prevY, m);
-      if (!blockX) this.x = prevX; else if (!blockY) this.y = prevY; else { this.x = prevX; this.y = prevY; this.speed *= -0.15; }
-      this.angularVelocity *= 0.5;
-    }
+    if (Collide.world(this, prevX, prevY) > 1.2 && this._tripCheck(true)) return;      // contact : le char s'arrête, glisse ou se renverse (arena-collide.js)
     if (this._firedTimer > 0) this._firedTimer--;
   }
 
@@ -770,18 +763,7 @@ Object.assign(Tank.prototype, TankGeometry);
 function separateTanks() {
   const list = [];
   for (const it of items) if (it instanceof Tank && !it.destroyed) list.push(it);
-  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-    const a = list[i], b = list[j];
-    const ra = a.profile.radiusPx * 0.85, rb = b.profile.radiusPx * 0.85;
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = ra + rb;
-    if (d < min && d > 0.01) {
-      const push = (min - d) * 0.5, nx = dx / d, ny = dy / d;
-      // On annule le déplacement s'il enfonce un char dans un bâtiment ou dans l'eau.
-      const ax = a.x, ay = a.y, bx = b.x, by = b.y;
-      a.x -= nx * push; a.y -= ny * push; a.speed *= 0.97;
-      b.x += nx * push; b.y += ny * push; b.speed *= 0.97;
-      if (obstacleBlocksPoint(a.x, a.y, ra * 0.6)) { a.x = ax; a.y = ay; }
-      if (obstacleBlocksPoint(b.x, b.y, rb * 0.6)) { b.x = bx; b.y = by; }
-    }
-  }
+  Collide.tanks(list);
+  // après la poussée, un char ne doit jamais finir dans un bâtiment ou dans l'eau
+  for (const t of list) if (obstacleBlocksPoint(t.x, t.y, Math.min(Collide.shape(t.profile).r * 0.35, 8))) { t.x = t.px; t.y = t.py; t.speed *= 0.2; t.lat *= 0.2; }
 }

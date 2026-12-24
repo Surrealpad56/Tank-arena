@@ -13,7 +13,7 @@ const World = (function () {
   const W = MAP_WIDTH * PX, H = MAP_HEIGHT * PX;      // ~667 × 667 m (12000 px ÷ 18 px/m)
   const S = {
     renderer: null, scene: null, camera: null, sun: null, sky: null, terrain: null, terrainCanvas: null,
-    quality: null, vis: Weather.vis(THEME_VIS[MAP_THEME]), treeChunks: [], capture: [], dynamicLights: [], waterMesh: null, waterTimeUniform: null, ready: false
+    quality: null, vis: Weather.vis(THEME_VIS[MAP_THEME]), treeChunks: [], capture: [], dynamicLights: [], ready: false
   };
 
   /* ───── Textures procédurales ───── */
@@ -126,68 +126,6 @@ const World = (function () {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true; mesh.frustumCulled = false;
     return mesh;
-  }
-
-  /* ───── Surface aquatique 3D : reflets, transparence et ondulations animées ───── */
-  function buildWater(scene) {
-    const Lr = MAP_LAYOUT, wet = Lr.waterData(), levels = Lr.waterHeightData(), cs = Lr.CS, cols = Lr.CW, rows = Lr.CH;
-    const pos = [], colors = [], uv = [], idx = [], deep = new THREE.Color(0x173e52), shallow = new THREE.Color(0x496e68);
-    const cornerHeight = (i, j, fallback) => {
-      let sum = 0, count = 0;
-      for (const [di, dj] of [[-1,-1],[0,-1],[-1,0],[0,0]]) {
-        const x = i + di, z = j + dj;
-        if (x < 0 || z < 0 || x >= cols || z >= rows) continue;
-        const k = z * cols + x;
-        if (!wet[k]) continue;
-        sum += levels[k]; count++;
-      }
-      return count ? sum / count : fallback;
-    };
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const cell = j * cols + i, type = wet[cell];
-      if (!type) continue;
-      const x0 = i * cs * PX, x1 = Math.min((i + 1) * cs, MAP_WIDTH) * PX;
-      const z0 = j * cs * PX, z1 = Math.min((j + 1) * cs, MAP_HEIGHT) * PX;
-      const fallback = levels[cell], y00 = cornerHeight(i, j, fallback), y10 = cornerHeight(i + 1, j, fallback);
-      const y01 = cornerHeight(i, j + 1, fallback), y11 = cornerHeight(i + 1, j + 1, fallback);
-      const c = type === 1 ? deep : shallow;
-      // Les sommets partagés suivent une altitude lissée calculée depuis les berges proches.
-      const base = pos.length / 3;
-      pos.push(x0,y00,z0, x1,y10,z0, x0,y01,z1, x1,y11,z1);
-      for (let k = 0; k < 4; k++) { colors.push(c.r,c.g,c.b); uv.push((x0 + (k & 1 ? x1 - x0 : 0)), (z0 + (k & 2 ? z1 - z0 : 0))); }
-      idx.push(base,base+2,base+1, base+1,base+2,base+3);
-    }
-    if (!pos.length) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx); geo.computeVertexNormals(); geo.computeBoundingSphere();
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 0.16, metalness: 0.08,
-      clearcoat: 0.9, clearcoatRoughness: 0.08, envMapIntensity: 1.15,
-      transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide
-    });
-    mat.customProgramCacheKey = () => "frontmark-water-surface-v1";
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.uWaterTime = { value: 0 };
-      S.waterTimeUniform = shader.uniforms.uWaterTime;
-      shader.vertexShader = "varying vec3 vWaterWorld;\n" + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vWaterWorld = (modelMatrix * vec4(position, 1.0)).xyz;");
-      shader.fragmentShader = "uniform float uWaterTime; varying vec3 vWaterWorld;\n" + shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-        float waveA = sin(vWaterWorld.x * 1.15 + vWaterWorld.z * 0.62 + uWaterTime * 0.82);
-        float waveB = sin(vWaterWorld.z * 1.75 - vWaterWorld.x * 0.48 - uWaterTime * 0.66);
-        float waveC = sin((vWaterWorld.x + vWaterWorld.z) * 2.8 + uWaterTime * 1.25);
-        float wave = waveA * 0.42 + waveB * 0.38 + waveC * 0.20;
-        float glint = pow(max(0.0, 0.5 + 0.5 * wave), 10.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.52, 0.57), 0.16);
-        diffuseColor.rgb += vec3(0.16, 0.23, 0.24) * glint * 0.55;`);
-      shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n roughnessFactor = min(roughnessFactor, 0.16);");
-    };
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 1; mesh.frustumCulled = false; mesh.receiveShadow = false;
-    scene.add(mesh); S.waterMesh = mesh;
   }
 
   /* ───── Tabliers de ponts (au niveau du sol « jouable ») ───── */
@@ -354,7 +292,7 @@ const World = (function () {
       }
     }
     const tmp = new THREE.Matrix4(), col = new THREE.Color(), qn = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    S.treeChunks = [];
+    S.treeChunks = []; S.falling = []; TreeField.clear();
     buckets.forEach((arr, bi) => {
       if (!arr.length) return;
       const im = new THREE.InstancedMesh(geo, mat, arr.length);
@@ -363,6 +301,7 @@ const World = (function () {
         qn.setFromAxisAngle(up, t[2] * 40);
         pos.set(t[0] * PX, groundH(t[0], t[1]) * PX - 0.15, t[1] * PX); sc.set(s, s * (0.9 + t[2] * 0.3), s);
         tmp.compose(pos, qn, sc); im.setMatrixAt(i, tmp);
+        TreeField.add({ x: t[0], y: t[1], r: 0.32 * s * M2PX, alive: true, im, i, pos: pos.clone(), sc: sc.clone(), yaw: qn.clone() });     // tronc solide (arena-collide.js)
         col.setScalar(0.82 + ((t[2] * 977) % 1) * 0.3); im.setColorAt(i, col);
       });
       im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -473,7 +412,7 @@ const World = (function () {
     if (onProgress) onProgress(0.02, "Génération du terrain…");
     const canvasTexSource = await TerrainGen.generate(MAP_THEME, q.terrainTex, p => { if (onProgress) onProgress(0.02 + p * 0.7, "Génération du terrain…"); });
     S.terrainCanvas = canvasTexSource;
-    S.terrain = buildTerrain(canvasTexSource); scene.add(S.terrain); buildWater(scene);
+    S.terrain = buildTerrain(canvasTexSource); scene.add(S.terrain);
 
     if (onProgress) onProgress(0.75, "Construction du décor…");
     await new Promise(r => setTimeout(r, 0));
@@ -500,6 +439,23 @@ const World = (function () {
     Post.resize();
   }
 
+  /* Un arbre abattu par un char : il bascule dans le sens de la marche puis reste couché. */
+  const _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
+  function fellTree(tree, dx, dy) {
+    if (!tree.alive) return; tree.alive = false;
+    const l = Math.hypot(dx, dy) || 1; (S.falling || (S.falling = [])).push({ tree, t: 0, dx: dx / l, dy: dy / l, dur: 0.9 + Math.random() * 0.4 });
+  }
+  function updateFalling(dt) {
+    const F = S.falling; if (!F || !F.length) return;
+    for (let k = F.length - 1; k >= 0; k--) {
+      const f = F[k], t = f.tree; f.t = Math.min(f.dur, f.t + dt); const u = f.t / f.dur, ang = (u * u) * 1.5;
+      _fa.set(f.dy, 0, -f.dx); _fq.setFromAxisAngle(_fa, ang).multiply(t.yaw);
+      _fp.copy(t.pos); _fp.y -= Math.sin(ang) * 0.1;
+      _fm.compose(_fp, _fq, t.sc); t.im.setMatrixAt(t.i, _fm); t.im.instanceMatrix.needsUpdate = true;
+      if (f.t >= f.dur) F.splice(k, 1);
+    }
+  }
+
   /* Mise à jour par image : suit la cible pour les ombres, masque les forêts hors portée. */
   function update(time, focus) {
     const dt = Math.min(0.1, Math.max(0, time - (S._lt === undefined ? time : S._lt))); S._lt = time; S.dt = dt;
@@ -510,14 +466,14 @@ const World = (function () {
       const step = 220 / S.quality.shadowMap; S.sun.position.x = Math.round(S.sun.position.x / step) * step; S.sun.position.z = Math.round(S.sun.position.z / step) * step; S.sun.target.position.x = S.sun.position.x - S.sunDir.x * 180; S.sun.target.position.z = S.sun.position.z - S.sunDir.z * 180;
     }
     S.sky.position.copy(S.camera.position);
-    if (S.waterTimeUniform) S.waterTimeUniform.value = time;
     const far = S.quality.far, cp = S.camera.position;
     for (const im of S.treeChunks) { const d = im.userData.center.distanceTo(cp); im.visible = d < far + im.userData.radius; }
+    updateFalling(dt);
     updateCapture(time);
     Weather.update(dt, S.camera, time); Look.update(dt, S.camera);
   }
 
   function render() { Post.render(S.dt || 0.016); }
 
-  return { S, init, resize, update, render, W, H };
+  return { S, init, resize, update, render, W, H, fellTree };
 })();
