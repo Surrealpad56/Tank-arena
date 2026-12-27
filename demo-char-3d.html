@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Char en 3D : pénétration par particules</title>
+<style>
+  :root { --bg:#0a0d12; --panel:#12161d; --line:#222a35; --txt:#e3e7ee; --mut:#7f8a9b; --acc:#ffb020; --bad:#ff5a44; --ok:#6ee07a; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:13px/1.35 system-ui,sans-serif; display:flex; flex-direction:column; }
+  header { padding:8px 14px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; }
+  header span { color:var(--mut); font-size:12px; }
+  main { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; min-width:0; position:relative; display:flex; flex-direction:column; }
+  #wrap { flex:1; min-height:0; position:relative; }
+  #wrap canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #ov { cursor:crosshair; }
+  #bar { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--line); flex-wrap:wrap; align-items:center; }
+  #tip { position:absolute; left:10px; top:8px; color:var(--mut); font-size:12px; pointer-events:none; text-shadow:0 1px 2px #000; max-width:60%; }
+  #hudT { position:absolute; right:12px; top:8px; text-align:right; font-variant-numeric:tabular-nums; text-shadow:0 1px 2px #000; pointer-events:none; }
+  #hudT b { font-size:20px; }
+  #busy { position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:rgba(10,13,18,.6); font-size:15px; }
+  aside { width:380px; max-width:46vw; border-left:1px solid var(--line); overflow:auto; background:var(--panel); }
+  details { border-bottom:1px solid var(--line); }
+  summary { cursor:pointer; padding:9px 12px; font-weight:600; font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--mut); user-select:none; }
+  summary:hover { color:var(--txt); }
+  .grp { padding:2px 12px 10px; }
+  label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; align-items:center; margin:6px 0 0; }
+  label.chk { display:flex; gap:8px; align-items:center; }
+  label output { color:var(--acc); font-variant-numeric:tabular-nums; }
+  label input[type=range] { grid-column:1 / 3; width:100%; margin:0; }
+  label select { grid-column:2; }
+  label.sel { grid-template-columns:1fr 1fr; }
+  select, button { background:#1c2330; color:var(--txt); border:1px solid var(--line); border-radius:5px; padding:5px 9px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); color:#1a1200; border-color:var(--acc); font-weight:700; }
+  .hint { color:var(--mut); font-size:11px; margin:3px 0 0; }
+  .mod { display:grid; grid-template-columns:12px 1fr auto; gap:6px; align-items:center; margin:4px 0; }
+  .mod i { width:10px; height:10px; border-radius:2px; display:block; }
+  .mod .bar { grid-column:2 / 4; height:4px; background:#222a35; border-radius:2px; overflow:hidden; margin-top:-2px; }
+  .mod .bar div { height:100%; background:var(--ok); }
+  .st-warn { color:var(--acc); } .st-bad { color:var(--bad); } .st-ok { color:var(--mut); }
+  #log { font-size:12px; max-height:150px; overflow:auto; }
+  #log div { margin:2px 0; } #log .t { color:var(--mut); font-variant-numeric:tabular-nums; margin-right:6px; }
+  #legend { height:8px; width:160px; border-radius:3px; }
+  .lg { font-size:11px; color:var(--mut); }
+  .cutl { display:flex; align-items:center; gap:6px; color:var(--mut); font-size:12px; }
+  .cutl input { width:110px; }
+  @media (max-width:820px){ main{flex-direction:column} aside{width:100%;max-width:none;max-height:48vh;border-left:0;border-top:1px solid var(--line)} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Char en 3D — pénétration par particules</h1>
+  <span>Une tranche du char, de la largeur choisie, faite de particules 3D reliées par des liens qui plient (chaleur) puis rompent.</span>
+</header>
+<main>
+  <div id="stage">
+    <div id="wrap">
+      <canvas id="gl"></canvas><canvas id="ov"></canvas>
+      <div id="tip">Clic : viser un point du char · glisser : tourner · Maj + glisser (ou clic droit) : déplacer · molette : zoom</div>
+      <div id="hudT"><b id="hT">0 µs</b><br><span id="hV" class="lg"></span></div>
+      <div id="busy">Construction du char…</div>
+    </div>
+    <div id="bar">
+      <button id="bFire" class="primary">🔥 Tirer</button>
+      <button id="bPlay">⏸ Pause</button>
+      <button id="bReset">↺ Remettre le char</button>
+      <select id="camv" title="Point de vue">
+        <option value="34">Vue 3/4 avant</option><option value="side">Vue de côté</option><option value="top">Vue de dessus</option><option value="front">Vue de face</option><option value="rear">Vue arrière</option>
+      </select>
+      <select id="view" title="Ce que l'on colore">
+        <option value="cut">Matériaux</option>
+        <option value="temp">Température</option>
+        <option value="press">Onde de choc</option>
+        <option value="dmg">Liens rompus</option>
+      </select>
+      <select id="spd" title="Vitesse de la simulation"><option value="0.1">Vitesse ×0,1</option><option value="0.25">×0,25</option><option value="0.5">×0,5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="4">×4</option><option value="8">×8</option><option value="16">×16</option><option value="32">×32</option></select>
+      <span class="cutl">Coupe <input type="range" id="cutz" min="-420" max="450" step="10" value="0"></span>
+      <span class="lg" id="lg0"></span><div id="legend"></div><span class="lg" id="lg1"></span>
+    </div>
+  </div>
+  <aside id="side">
+    <details open><summary>Résultat</summary><div class="grp">
+      <div id="verdict" style="font-size:15px;font-weight:700;margin:6px 0 2px">Prêt à tirer</div>
+      <div class="lg" id="vsub">Visez en cliquant sur le char, réglez, puis « Tirer ».</div>
+      <div id="mods" style="margin-top:8px"></div>
+      <div id="log"></div>
+    </div></details>
+    <div id="ctl"></div>
+    <details><summary>À propos des limites</summary><div class="grp hint">
+      Le char est une tranche centrale (largeur réglable) : les côtés sont libres, donc ni blindages latéraux ni coque fermée. Avec des particules de 20 à 50 mm, les tôles plus fines que 1,5 particule sont épaissies, et le noyau explosif ou le jet HEAT ne font que quelques particules de large. Les matériaux sont des modèles simples, non calibrés sur des essais réels. Pas de diffusion de chaleur, de fusion ni de gravité.
+    </div></details>
+  </aside>
+</main>
+
+<script>
+"use strict";
+/* Unités : mm, µs, g — vitesse mm/µs (= km/s), densité g/mm³, module g/(mm·µs²) (= 1 TPa), énergie spécifique mm²/µs² (= 1 kJ/g) */
+const MAT = {
+  rha:  { n:"Acier de blindage", rho:7.85e-3, E:0.20,  sy:0.0060, sc:0.060, epc:0.30, cv:4.6e-4, col:[128,142,146] },
+  hard: { n:"Acier dur",         rho:7.85e-3, E:0.21,  sy:0.0100, sc:0.028, epc:0.08, cv:4.6e-4, col:[200,110,70]  },
+  al:   { n:"Aluminium",         rho:2.70e-3, E:0.07,  sy:0.0035, sc:0.120, epc:0.60, cv:9.0e-4, col:[176,186,180] },
+  comp: { n:"Composite (céramique)", rho:3.20e-3, E:0.12, sy:0.0080, sc:0.015, epc:0.03, cv:8.0e-4, col:[205,222,120] },
+  w:    { n:"Tungstène",         rho:17.6e-3, E:0.40,  sy:0.0060, sc:0.012, epc:0.03, cv:1.3e-4, col:[255,90,90]   },
+  eng:  { n:"Bloc moteur",       rho:6.0e-3,  E:0.15,  sy:0.0040, sc:0.050, epc:0.15, cv:5.0e-4, col:[150,112,70]  },
+  rad:  { n:"Radiateur",         rho:2.0e-3,  E:0.04,  sy:0.0020, sc:0.100, epc:0.50, cv:9.0e-4, col:[220,214,236] },
+  opt:  { n:"Optique",           rho:3.0e-3,  E:0.06,  sy:0.0020, sc:0.020, epc:0.05, cv:7.0e-4, col:[110,170,230] },
+  tis:  { n:"Équipage",          rho:1.0e-3,  E:0.004, sy:0.0500, sc:0.250, epc:1.00, cv:3.5e-3, col:[230,236,240] },
+  fuel: { n:"Carburant",         rho:0.8e-3,  E:0.002, sy:0.0500, sc:0.300, epc:1.00, cv:2.0e-3, col:[110,200,120] },
+  pwd:  { n:"Charge propulsive", rho:1.6e-3,  E:0.02,  sy:0.0200, sc:0.060, epc:0.20, cv:1.2e-3, col:[242,208,60]  },
+  nose: { n:"Obus (rack)",       rho:7.85e-3, E:0.20,  sy:0.0080, sc:0.040, epc:0.10, cv:4.6e-4, col:[176,150,110] },
+  exp:  { n:"Explosif",          rho:3.0e-3,  E:0.02,  sy:0.0040, sc:0.200, epc:0.50, cv:1.5e-3, col:[255,160,40]  },
+  cu:   { n:"Cuivre (jet)",      rho:8.9e-3,  E:0.12,  sy:0.0015, sc:1.200, epc:4.00, cv:4.0e-4, col:[240,120,70]  },
+  trn:  { n:"Transmission",      rho:7.0e-3,  E:0.18,  sy:0.0050, sc:0.050, epc:0.20, cv:4.6e-4, col:[196,176,80]  }
+};
+const MK = Object.keys(MAT), MIDX = Object.fromEntries(MK.map((k, i) => [k, i])), MA = MK.map(k => MAT[k]);
+const T0 = 293, PWD = MIDX.pwd;
+
+const SEC = [
+ ["Obus", [
+  ["shell","sel","Type de munition",[["ap","AP — flèche acier dur"],["apcr","APCR — noyau tungstène"],["fsds","APFSDS — flèche longue"],["aphe","APHE — perforant explosif"],["he","HE — explosif, fusée instantanée"],["heat","HEAT — charge creuse"],["hesh","HESH — tête à écraser"]],"ap"],
+  ["D","r","Calibre (mm)",20,150,5,60],
+  ["Lp","r","Longueur (mm)",80,700,10,240],
+  ["v","r","Vitesse à l'impact (m/s)",300,2000,25,1000],
+  ["vmod","r","Modificateur de vitesse (×)",0.2,2,0.05,1,"Multiplie la vitesse de l'obus (et du jet HEAT)"],
+  ["dist","r","Distance de départ devant le blindage (mm)",0,3000,50,900,"L'obus part de là et vole jusqu'à la cible"],
+  ["elev","r","Angle vertical de la trajectoire (°)",-60,60,1,0,"0 = horizontal, négatif = tir plongeant"],
+  ["yaw","r","Angle horizontal de la trajectoire (°)",-60,60,1,0,"0 = de face, ± = tir de biais"],
+  ["hardM","r","Dureté de l'obus (×)",0.5,2,0.05,1,"Multiplie la limite d'élasticité"],
+  ["brit","r","Fragilité de l'obus (×)",0.3,2.5,0.05,1,"Plus haut = se brise plus vite"],
+  ["fill","r","Charge explosive : largeur (% de la section)",10,90,5,35,"APHE / HE / HESH"],
+  ["delay","r","Retard de fusée après l'impact (µs)",0,400,5,80,"APHE / HE / HESH"],
+  ["boom","r","Puissance explosive (×)",0,5,0.1,1,"APHE / HE / HESH"],
+  ["vJet","r","Vitesse de pointe du jet (m/s)",3000,9000,250,7000,"HEAT seulement"]]],
+ ["Point visé", [
+  ["ax","r","Position le long du char : x (mm)",-3000,7000,10,2250,"Vous pouvez aussi cliquer sur le char"],
+  ["ay","r","Hauteur : y (mm)",450,2400,10,2030],
+  ["zoff","r","Décalage latéral : z (mm)",-400,400,10,0]]],
+ ["Blindage de la coque", [
+  ["tGl","r","Glacis : épaisseur (mm)",20,300,5,100],
+  ["mGl","sel","Glacis : matériau",[["rha","Acier"],["comp","Composite"],["al","Aluminium"]],"comp"],
+  ["aGl","r","Glacis : inclinaison (°)",10,40,1,22],
+  ["tLow","r","Plaque basse avant (mm)",20,200,5,60],
+  ["tFl","r","Plancher (mm)",20,120,5,30],
+  ["tDk","r","Toit de coque (mm)",20,120,5,30],
+  ["tRr","r","Plaque arrière (mm)",20,120,5,40],
+  ["mHull","sel","Matériau (reste de la coque)",[["rha","Acier"],["al","Aluminium"],["comp","Composite"]],"rha"]]],
+ ["Blindage de la tourelle", [
+  ["tTf","r","Façade (mm)",20,300,5,100],
+  ["mTf","sel","Façade : matériau",[["rha","Acier"],["comp","Composite"],["al","Aluminium"]],"rha"],
+  ["tTr","r","Toit (mm)",20,120,5,35],
+  ["tTb","r","Arrière (mm)",20,120,5,40],
+  ["tGun","r","Tube du canon : paroi (mm)",20,80,5,30]]],
+ ["Modules à l'intérieur", [
+  ["mCrew","c","Équipage (conducteur, tireur, chargeur)",1],
+  ["mAmmoT","c","Munitions de tourelle (3 obus + charges)",1],
+  ["mAmmoH","c","Munitions de coque (8 obus + charges)",1],
+  ["mEng","c","Moteur + radiateur + transmission",1],
+  ["mFuel","c","Réservoir de carburant",1],
+  ["mBreech","c","Culasse",1],
+  ["mOpt","c","Optique",1],
+  ["igT","r","Température d'inflammation des charges (K)",450,1100,10,640],
+  ["blast","r","Violence des explosions de munitions",0,3,0.1,1,"0 = les charges brûlent sans exploser"]]],
+ ["Matériaux et physique", [
+  ["yM","r","Limite d'élasticité (×)",0.5,2,0.05,1],
+  ["dM","r","Ductilité (×)",0.3,3,0.05,1],
+  ["soft","r","Ramollissement par la chaleur (×)",0,2,0.1,1],
+  ["fric","r","Échauffement par frottement (×)",0,4,0.1,1],
+  ["heatM","r","Échauffement plastique (×)",0,3,0.1,1],
+  ["damp","r","Amortissement (×)",0,5,0.1,1],
+  ["coh","r","Raideur des liens (×)",0.5,1.5,0.05,1]]],
+ ["Simulation", [
+  ["dx","r","Taille d'une particule (mm)",20,50,5,25,"Plus petit = plus précis mais plus lent (environ ×2 de particules de 25 à 20 mm)."],
+  ["W","r","Largeur de la tranche (mm)",300,900,30,450,"Tranche du char découpée autour de l'axe"],
+  ["spf","r","Pas de calcul par image",1,40,1,6]]]
+];
+const P = {};
+function defOf(it) { if (it[1] === "sel") return it[4]; if (it[1] === "c") return it[3]; return it[6]; }
+for (const [, items] of SEC) for (const it of items) P[it[0]] = defOf(it);
+
+/* ───────────────────────── Géométrie du char (mm : x vers l'arrière, y haut, z latéral) ───────────────────────── */
+const X0 = -3600, Y0 = 380, XMAX = 7300, YMAX = 2500;
+function tankShapes(p, dx) {
+  const sh = [], gl = p.aGl * Math.PI / 180, gx1 = 2300 * Math.cos(gl), gy1 = 560 + 2300 * Math.sin(gl);
+  const L = (pts, t, mat) => sh.push({ k:"line", pts, t, mat, body:0 });
+  L([[0,560],[gx1,gy1]], p.tGl, p.mGl);
+  L([[1850,1430],[2050,1900],[2650,2150]], p.tTf, p.mTf);
+  L([[2650,2150],[4650,2150]], p.tTr, "rha");
+  L([[4650,2150],[4800,1750],[4750,1450]], p.tTb, "rha");
+  L([[0,560],[900,450]], p.tLow, p.mHull);
+  L([[900,450],[6600,450]], p.tFl, p.mHull);
+  L([[6600,450],[6900,1480]], p.tRr, p.mHull);
+  L([[4750,1450],[6900,1480]], p.tDk, p.mHull);
+  L([[gx1,gy1],[1850,1430]], Math.max(25, p.tDk), p.mHull);
+  sh.push({ k:"tube", x0:-3200, x1:2050, yc:1730, zc:0, rin:75, rout:75 + Math.max(p.tGun, 1.4 * dx), mat:"rha", body:0 });
+  return sh;
+}
+function crewShapes(cx, floorY, sc, body, mat) {
+  const sh = 300 * sc, th = 100 * sc, to = 380 * sc, hd = 150 * sc, seat = floorY + sh + th, zw = 140 * sc;
+  const B = (x0, y0, x1, y1, z) => ({ k:"box", r:[x0, y0, x1, y1], z:[-z, z], mat, body });
+  return [ B(cx - 90 * sc, seat, cx + 90 * sc, seat + to, zw), B(cx - 60 * sc, seat + to + 25 * sc, cx + 60 * sc, seat + to + 25 * sc + hd, zw * 0.6),
+           B(cx - 420 * sc, floorY + sh, cx + 90 * sc, seat, zw), B(cx - 420 * sc, floorY, cx - 290 * sc, floorY + sh, zw) ];
+}
+function tankModules(p) {
+  const M = []; let body = 1;
+  const add = (id, name, group, shapes) => M.push({ id, name, group, shapes, body: shapes[0].body });
+  const box = (x0, y0, x1, y1, zh, mat, b) => ({ k:"box", r:[x0, y0, x1, y1], z:[-zh, zh], mat, body:b });
+  if (p.mBreech) { const b = body++; add("breech", "Culasse", "breech", [box(2100, 1650, 2750, 1810, 110, "hard", b)]); }
+  if (p.mOpt) { const b = body++; add("optic", "Optique", "optic", [box(3450, 1990, 3700, 2090, 70, "opt", b)]); }
+  if (p.mCrew) {
+    let b = body++; add("driver", "Conducteur", "crew", crewShapes(1900, 480, 0.8, b, "tis"));
+    b = body++; add("gunner", "Tireur", "crew", crewShapes(3300, 1000, 1.0, b, "tis"));
+    b = body++; add("loader", "Chargeur", "crew", crewShapes(4150, 1000, 1.0, b, "tis"));
+  }
+  if (p.mEng) {
+    let b = body++; add("engine", "Moteur", "engine", [box(5400, 500, 6000, 1250, 300, "eng", b)]);
+    b = body++; add("radiator", "Radiateur", "engine", [box(6060, 500, 6340, 1300, 300, "rad", b)]);
+    b = body++; add("trans", "Transmission", "engine", [box(4950, 520, 5350, 1000, 220, "trn", b)]);
+  }
+  if (p.mFuel) { const b = body++; add("fuel", "Réservoir", "fuel", [box(4500, 490, 4850, 900, 300, "fuel", b)]); }
+  const rounds = [];
+  const rnd = (cx, y0, rack, label) => { const b = body++; rounds.push({ rack, label, body: b,
+      nose: { k:"cylY", xc:cx, zc:0, r:55, y0:y0 + 330, y1:y0 + 500, mat:"nose", body:b }, charge: { k:"cylY", xc:cx, zc:0, r:55, y0, y1:y0 + 330, mat:"pwd", body:b } }); };
+  if (p.mAmmoT) for (let i = 0; i < 3; i++) rnd(4400 + i * 135, 1480, "T", "Munitions de tourelle");
+  if (p.mAmmoH) for (let i = 0; i < 8; i++) rnd(2900 + i * 135, 500, "H", "Munitions de coque");
+  return { M, rounds };
+}
+
+/* ───────────────────────── Construction ───────────────────────── */
+let S = null, playing = false, fired = false, view = "cut", logLines = [], aiming = false, quiet = false;
+const $ = id => document.getElementById(id);
+
+function rasterShape(sh, dx, nz, put) {
+  const zlim = nz * dx; let x0, x1, y0, y1, z0, z1, hl = 0;
+  if (sh.k === "line") { hl = Math.max(sh.t / 2, 0.75 * dx); x0 = 1e9; x1 = -1e9; y0 = 1e9; y1 = -1e9; for (const q of sh.pts) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); } x0 -= hl; x1 += hl; y0 -= hl; y1 += hl; z0 = -zlim; z1 = zlim; }
+  else if (sh.k === "box") { [x0, y0, x1, y1] = sh.r; z0 = Math.max(-zlim, sh.z[0]); z1 = Math.min(zlim, sh.z[1]); }
+  else if (sh.k === "tube") { x0 = sh.x0; x1 = sh.x1; y0 = sh.yc - sh.rout; y1 = sh.yc + sh.rout; z0 = Math.max(-zlim, sh.zc - sh.rout); z1 = Math.min(zlim, sh.zc + sh.rout); }
+  else { x0 = sh.xc - sh.r; x1 = sh.xc + sh.r; y0 = sh.y0; y1 = sh.y1; z0 = Math.max(-zlim, sh.zc - sh.r); z1 = Math.min(zlim, sh.zc + sh.r); }
+  for (let ix = Math.ceil((x0 - X0) / dx); X0 + ix * dx <= x1; ix++) for (let iy = Math.ceil((y0 - Y0) / dx); Y0 + iy * dx <= y1; iy++) for (let iz = Math.ceil(z0 / dx); iz * dx <= z1; iz++) {
+    const px = X0 + ix * dx, py = Y0 + iy * dx, pz = iz * dx; let ok = false;
+    if (sh.k === "box") ok = true;
+    else if (sh.k === "line") {
+      for (let k = 0; k + 1 < sh.pts.length && !ok; k++) {
+        const [xa, ya] = sh.pts[k], [xb, yb] = sh.pts[k + 1], vx = xb - xa, vy = yb - ya, w = Math.max(1e-6, vx * vx + vy * vy);
+        const u = Math.max(0, Math.min(1, ((px - xa) * vx + (py - ya) * vy) / w)), ex = xa + u * vx - px, ey = ya + u * vy - py;
+        if (ex * ex + ey * ey <= hl * hl) ok = true;
+      }
+    } else if (sh.k === "tube") { const r = Math.hypot(py - sh.yc, pz - sh.zc); ok = r >= sh.rin && r <= sh.rout; }
+    else { ok = Math.hypot(px - sh.xc, pz - sh.zc) <= sh.r + 0.01; }
+    if (ok) put(ix, iy, iz + nz, sh);
+  }
+}
+
+const OFF = []; for (let oz = -2; oz <= 2; oz++) for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+  const q = ox * ox + oy * oy + oz * oz; if (q > 0 && q <= 4 && (oz > 0 || (oz === 0 && (oy > 0 || (oy === 0 && ox > 0))))) OFF.push([ox, oy, oz, Math.sqrt(q)]);
+}
+
+function build(p) {
+  const dx = p.dx, delta = 2.01 * dx, nz = Math.max(2, Math.floor(p.W / 2 / dx)), lay = 2 * nz + 1;
+  const cols = Math.ceil((XMAX - X0) / dx) + 2, rows = Math.ceil((YMAX - Y0) / dx) + 2, plane = cols * rows;
+  const occ = new Int32Array(plane * lay).fill(-1);
+  const X = [], Y = [], Z = [], MT = [], BD = [], MOD = [], RND = [];
+  const put = (ix, iy, iz, sh, mi, ri) => {
+    if (ix < 0 || iy < 0 || iz < 0 || ix >= cols || iy >= rows || iz >= lay) return; const c = iz * plane + iy * cols + ix; if (occ[c] >= 0) return;
+    occ[c] = X.length; X.push(X0 + ix * dx); Y.push(Y0 + iy * dx); Z.push((iz - nz) * dx); MT.push(MIDX[sh.mat]); BD.push(sh.body); MOD.push(mi); RND.push(ri);
+  };
+  for (const sh of tankShapes(p, dx)) rasterShape(sh, dx, nz, (ix, iy, iz, q) => put(ix, iy, iz, q, -1, -1));
+  const { M, rounds: rd } = tankModules(p), mods = [], rounds = [];
+  M.forEach((m, mi) => { m.idx = mi; mods.push(m); for (const sh of m.shapes) rasterShape(sh, dx, nz, (ix, iy, iz, q) => put(ix, iy, iz, q, mi, -1)); });
+  rd.forEach((r, ri) => { rounds.push(r); for (const sh of [r.nose, r.charge]) rasterShape(sh, dx, nz, (ix, iy, iz, q) => put(ix, iy, iz, q, -2, ri)); });
+  const nStruct = X.length;
+
+  // ── obus ──
+  const typ = p.shell, D = p.D, vmps = p.v * p.vmod, heat = typ === "heat";
+  const TY = { ap:{m:"hard",og:1.7}, apcr:{m:"w",og:1.7}, fsds:{m:"w",og:1.0}, aphe:{m:"hard",og:1.7,fl:1}, he:{m:"rha",og:0.9,fl:1}, hesh:{m:"rha",og:0.5,fl:1}, heat:{m:"cu",og:0} }[typ];
+  let Lp = p.Lp; if (typ === "fsds") Lp = Math.max(Lp, D * 10); else if (typ === "apcr") Lp = Math.max(100, Math.min(Lp, D * 3.2)); else if (heat) Lp = D * 1.5;
+  const rodMat = MIDX[TY.m], el = p.elev * Math.PI / 180, ya = p.yaw * Math.PI / 180;
+  const dir = [Math.cos(el) * Math.cos(ya), Math.sin(el), Math.cos(el) * Math.sin(ya)];
+  let n2 = [dir[1] * 0 - dir[2] * 1, dir[2] * 0 - dir[0] * 0, dir[0] * 1 - dir[1] * 0];     // dir × (0,1,0)
+  n2 = [-dir[2], 0, dir[0]]; let nl = Math.hypot(n2[0], n2[1], n2[2]); if (nl < 1e-3) n2 = [1, 0, 0]; else n2 = n2.map(v => v / nl);
+  const n1 = [dir[1] * n2[2] - dir[2] * n2[1], dir[2] * n2[0] - dir[0] * n2[2], dir[0] * n2[1] - dir[1] * n2[0]];
+  const R = heat ? dx * 0.75 : D / 2, og = R * TY.og;
+  let nb = Math.max(1, Math.round(2 * R / dx)); if (TY.fl) nb = Math.max(3, nb);
+  const bp = []; for (let k = 0; k < nb; k++) bp.push((k - (nb - 1) / 2) * dx);
+  const offs = []; for (const b of bp) for (const c of bp) offs.push([b, c, Math.hypot(b, c)]);
+  const rmin = Math.min(...offs.map(o => o[2])), fillHalf = Math.max(p.fill / 100 * R, rmin + 1e-3);
+  // première matière rencontrée le long de la trajectoire
+  let first = null; const aim = [p.ax, p.ay, p.zoff];
+  for (let t = -6000; t < 6000; t += dx * 0.5) {
+    let hit = false;
+    for (const o of offs) {
+      if (o[2] > R + 1e-3) continue;
+      const qx = aim[0] + dir[0] * t + n1[0] * o[0] + n2[0] * o[1], qy = aim[1] + dir[1] * t + n1[1] * o[0] + n2[1] * o[1], qz = aim[2] + dir[2] * t + n1[2] * o[0] + n2[2] * o[1];
+      const jx = Math.round((qx - X0) / dx), jy = Math.round((qy - Y0) / dx), jz = Math.round(qz / dx) + nz;
+      if (jx >= 0 && jy >= 0 && jz >= 0 && jx < cols && jy < rows && jz < lay && occ[jz * plane + jy * cols + jx] >= 0) { hit = true; break; }
+    }
+    if (hit) { first = t; break; }
+  }
+  const tn = (first === null ? 0 : first) - dx * 3 - p.dist;
+  const bodyP = 9999, shellIdx = [], fillIdx = [], wallIdx = [], pa = [];
+  for (let a = 0; a <= Lp + 1e-6; a += dx) for (const o of offs) {
+    const dz = a - (Lp - og); let r = R; if (og > 0 && dz > 0) r = R * Math.sqrt(Math.max(0, 1 - (dz / og) * (dz / og)));
+    if (o[2] > r + 1e-3) continue;
+    const sp = tn - Lp + a, i = X.length, fl = !!TY.fl && a >= 2 * dx && a <= Lp - og * 1.05 && o[2] <= fillHalf;
+    X.push(aim[0] + dir[0] * sp + n1[0] * o[0] + n2[0] * o[1]); Y.push(aim[1] + dir[1] * sp + n1[1] * o[0] + n2[1] * o[1]); Z.push(aim[2] + dir[2] * sp + n1[2] * o[0] + n2[2] * o[1]);
+    MT.push(fl ? MIDX.exp : rodMat); BD.push(bodyP); MOD.push(-3); RND.push(-1); shellIdx.push(i); (fl ? fillIdx : wallIdx).push(i); pa.push(a);
+  }
+  const N = X.length, nR = N - nStruct;
+  const s = { N, nStruct, dx, delta, p, cols, rows, mods, rounds, rodMat, nz,
+    x: Float32Array.from(X), y: Float32Array.from(Y), z: Float32Array.from(Z), vx: new Float32Array(N), vy: new Float32Array(N), vz: new Float32Array(N),
+    ax: new Float32Array(N), ay: new Float32Array(N), az: new Float32Array(N),
+    temp: new Float32Array(N).fill(T0), mat: Uint8Array.from(MT), body: Uint16Array.from(BD), mod: Int16Array.from(MOD), rnd: Int16Array.from(RND),
+    sumS: new Float32Array(N), cnt: new Uint16Array(N), deg0: new Uint16Array(N), deg: new Uint16Array(N),
+    awake: new Uint8Array(N), calm: new Uint8Array(N), t: 0, steps: 0, brk: 0, dir, aim };
+  const v0 = vmps / 1000, vtip = p.vJet * p.vmod / 1000;
+  for (let k = 0; k < nR; k++) { const i = nStruct + k, v = heat ? vtip * (0.3 + 0.7 * pa[k] / Lp) : v0; s.vx[i] = v * dir[0]; s.vy[i] = v * dir[1]; s.vz[i] = v * dir[2]; s.awake[i] = 1; }
+  s.shell = { typ, filled: !!TY.fl && fillIdx.length > 0, idx: shellIdx, fill: fillIdx, wall: wallIdx, v0, trig: null, det: false };
+  s.touched = false; s.acc = 0;
+
+  // ── liens : structure (réseau régulier) + obus (toutes paires proches) ──
+  const cap = nStruct * 16 + nR * Math.min(nR, 40) + 16;
+  let bi = new Int32Array(cap), bj = new Int32Array(cap), bl = new Float32Array(cap), nbd = 0;
+  for (let iz = 0; iz < lay; iz++) for (let iy = 0; iy < rows; iy++) for (let ix = 0; ix < cols; ix++) {
+    const i = occ[iz * plane + iy * cols + ix]; if (i < 0) continue; const bd = BD[i];
+    for (let k = 0; k < OFF.length; k++) {
+      const o = OFF[k], jx = ix + o[0], jy = iy + o[1], jz = iz + o[2]; if (jx < 0 || jy < 0 || jx >= cols || jy >= rows || jz >= lay) continue;
+      const j = occ[jz * plane + jy * cols + jx]; if (j >= 0 && BD[j] === bd) { bi[nbd] = i; bj[nbd] = j; bl[nbd] = dx * o[3]; nbd++; }
+    }
+  }
+  for (let a = nStruct; a < N; a++) for (let b = a + 1; b < N; b++) {
+    const d = Math.hypot(s.x[b] - s.x[a], s.y[b] - s.y[a], s.z[b] - s.z[a]);
+    if (d < delta) { if (nbd >= bi.length) { const g = (arr, T) => { const n = new T(arr.length * 2); n.set(arr); return n; }; bi = g(bi, Int32Array); bj = g(bj, Int32Array); bl = g(bl, Float32Array); } bi[nbd] = a; bj[nbd] = b; bl[nbd] = d; nbd++; }
+  }
+  s.nb = nbd; s.bi = bi.subarray(0, nbd); s.bj = bj.subarray(0, nbd); s.bL = bl.subarray(0, nbd); s.bP = new Float32Array(nbd); s.bA = new Uint8Array(nbd).fill(1);
+  for (let k = 0; k < nbd; k++) { s.deg0[s.bi[k]]++; s.deg0[s.bj[k]]++; } s.deg.set(s.deg0);
+  s.K = MA.map(m => 12 * m.E * p.coh * dx * dx * dx / (Math.PI * m.rho * Math.pow(delta, 4)));
+  s.dt = 0.06 * dx / Math.sqrt(p.coh);
+  s.cl = new Int32Array(Math.max(1 << 16, N * 6)); s.ncl = 0; s.rc = 1.6 * dx; s.d0 = 0.9 * dx; s.lastBuild = -99;
+  s._head = new Int32Array(1 << 20); s._nxt = new Int32Array(N);
+  s.modParts = mods.map(() => []); s.rndNose = rounds.map(() => []); s.rndChg = rounds.map(() => []);
+  for (let i = 0; i < nStruct; i++) { if (s.mod[i] >= 0) s.modParts[s.mod[i]].push(i); else if (s.rnd[i] >= 0) (s.mat[i] === PWD ? s.rndChg : s.rndNose)[s.rnd[i]].push(i); }
+  rounds.forEach(r => { r.ign = false; r.dead = false; });
+  mods.forEach(m => { m.status = "ok"; });
+  s.projStart = nStruct; s.blastDone = {}; s.core = 0; s.coreN = nR; s.coreX = 0; s.free = 0;
+  s.hidden = 0; return s;
+}
+
+const HMASK = (1 << 20) - 1;
+function buildContacts(s) {
+  const N = s.N, cell = s.rc, x = s.x, y = s.y, z = s.z, awake = s.awake, head = s._head, nxt = s._nxt, OF = 30000;
+  head.fill(-1);
+  for (let i = 0; i < N; i++) { const h = (Math.imul(Math.floor((x[i] + OF) / cell), 73856093) ^ Math.imul(Math.floor((y[i] + OF) / cell), 19349663) ^ Math.imul(Math.floor((z[i] + OF) / cell), 83492791)) & HMASK; nxt[i] = head[h]; head[h] = i; }
+  let n = 0; const rc2 = s.rc * s.rc; let cl = s.cl;
+  for (let i = 0; i < N; i++) {
+    if (!awake[i]) continue; const ci = Math.floor((x[i] + OF) / cell), cj = Math.floor((y[i] + OF) / cell), ck = Math.floor((z[i] + OF) / cell);
+    for (let oz = -1; oz <= 1; oz++) for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const h = (Math.imul(ci + ox, 73856093) ^ Math.imul(cj + oy, 19349663) ^ Math.imul(ck + oz, 83492791)) & HMASK;
+      for (let j = head[h]; j >= 0; j = nxt[j]) {
+        if (j === i || (awake[j] && j < i)) continue; const dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i];
+        if (dx * dx + dy * dy + dz * dz < rc2) { if (n + 2 > cl.length) { const b = new Int32Array(cl.length * 2); b.set(cl); cl = b; s.cl = b; } cl[n++] = i; cl[n++] = j; }
+      }
+    }
+  }
+  s.ncl = n; s.lastBuild = s.steps;
+}
+
+function step(s) {
+  const N = s.N, x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz, ax = s.ax, ay = s.ay, az = s.az, temp = s.temp, dt = s.dt, awake = s.awake, p = s.p, np = s.nStruct;
+  ax.fill(0); ay.fill(0); az.fill(0); s.sumS.fill(0); s.cnt.fill(0);
+  const bi = s.bi, bj = s.bj, bL = s.bL, bP = s.bP, bA = s.bA, mat = s.mat, sumS = s.sumS, cnt = s.cnt, deg = s.deg, K = s.K;
+  const yM = p.yM, dM = p.dM, soft = p.soft, hM = p.heatM, rodY = p.hardM, rodB = p.brit;
+  for (let k = 0, nb = s.nb; k < nb; k++) {
+    if (!bA[k]) continue; const i = bi[k], j = bj[k]; if (!awake[i] && !awake[j]) continue;
+    const m = MA[mat[i]], dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i], r = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+    let L0 = bL[k], st = (r - L0) / L0;
+    const Tm = 0.5 * (temp[i] + temp[j]), sf = Math.max(0.15, 1 - soft * (Tm - T0) / 1500), isRod = i >= np;
+    const sy = m.sy * (isRod ? rodY : yM) * sf, scm = m.sc * (isRod ? 1 / rodB : dM) * (0.65 + 0.35 * sf), epc = m.epc * (isRod ? 1 / rodB : dM);
+    let dL = 0;
+    if (st > sy) dL = (st - sy) * L0 * 0.5; else if (st < -1.6 * sy) dL = (st + 1.6 * sy) * L0 * 0.5;
+    if (dL !== 0) {
+      L0 += dL; bL[k] = L0; bP[k] += Math.abs(dL) / L0;
+      const heat = hM * K[mat[i]] * Math.abs(st) * Math.abs(dL) / (2 * m.cv); temp[i] += heat; temp[j] += heat; st = (r - L0) / L0; awake[i] = 1; awake[j] = 1;
+    }
+    if (st > scm || bP[k] > epc) { bA[k] = 0; deg[i]--; deg[j]--; s.brk++; awake[i] = 1; awake[j] = 1; continue; }
+    const f = K[mat[i]] * st / r; ax[i] += f * dx; ay[i] += f * dy; az[i] += f * dz; ax[j] -= f * dx; ay[j] -= f * dy; az[j] -= f * dz; sumS[i] += st; sumS[j] += st; cnt[i]++; cnt[j]++;
+  }
+  const cl = s.cl, d0 = s.d0, d02 = d0 * d0, fr = p.fric;
+  for (let q = 0; q < s.ncl; q += 2) {
+    const i = cl[q], j = cl[q + 1], dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i], d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= d02 || d2 < 1e-10) continue;
+    const d = Math.sqrt(d2), pen = (d0 - d) / d0, ri = MA[mat[i]].rho, rj = MA[mat[j]].rho, kc = 6 * Math.max(K[mat[i]], K[mat[j]]);
+    const fm = kc * pen / d, wi = rj / (ri + rj) * 2, wj = ri / (ri + rj) * 2;
+    ax[i] -= fm * dx * wi; ay[i] -= fm * dy * wi; az[i] -= fm * dz * wi; ax[j] += fm * dx * wj; ay[j] += fm * dy * wj; az[j] += fm * dz * wj; awake[i] = 1; awake[j] = 1;
+    if (fr > 0) { const nx = dx / d, ny = dy / d, nz2 = dz / d, rx = vx[j] - vx[i], ry = vy[j] - vy[i], rz = vz[j] - vz[i], vn = rx * nx + ry * ny + rz * nz2;
+      const vt = Math.hypot(rx - vn * nx, ry - vn * ny, rz - vn * nz2), hh = fr * 0.25 * kc * pen * vt * dt / MA[mat[i]].cv * 0.5; temp[i] += hh; temp[j] += hh; }
+  }
+  const dmp = 1 - Math.min(0.5, 0.004 * p.damp * dt);
+  for (let i = 0; i < N; i++) {
+    const a1 = ax[i], a2 = ay[i], a3 = az[i];
+    if (!awake[i]) { if (a1 * a1 + a2 * a2 + a3 * a3 > 2.5e-7) awake[i] = 1; else continue; }
+    const dd = (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i] < 0.01) ? dmp : 1;
+    vx[i] = (vx[i] + a1 * dt) * dd; vy[i] = (vy[i] + a2 * dt) * dd; vz[i] = (vz[i] + a3 * dt) * dd; x[i] += vx[i] * dt; y[i] += vy[i] * dt; z[i] += vz[i] * dt;
+    if (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i] < 1e-6 && a1 * a1 + a2 * a2 + a3 * a3 < 4e-8) { if (++s.calm[i] > 40) { awake[i] = 0; vx[i] = 0; vy[i] = 0; vz[i] = 0; s.calm[i] = 0; } } else s.calm[i] = 0;
+  }
+  s.t += dt; s.steps++;
+  let vm2 = 0; for (let i = np; i < N; i++) { const q = vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]; if (q > vm2) vm2 = q; }
+  const ci = Math.max(1, Math.min(6, Math.floor(0.3 * s.dx / (Math.sqrt(vm2) * dt + 1e-9))));
+  if (s.steps - s.lastBuild >= ci) buildContacts(s);
+  if (!s.touched && s.steps % 8 === 0) { for (let i = 0; i < np; i++) if (awake[i]) { s.touched = true; break; } }
+  if (s.shell.filled && !s.shell.det && s.steps % 3 === 0) fuze(s);
+  if (s.steps % 100 === 0) compact(s);
+}
+function compact(s) { let w = 0; for (let k = 0; k < s.nb; k++) if (s.bA[k]) { s.bi[w] = s.bi[k]; s.bj[w] = s.bj[k]; s.bL[w] = s.bL[k]; s.bP[w] = s.bP[k]; s.bA[w] = 1; w++; } s.nb = w; }
+
+/* ───────────────────────── Fusée, détonation, dégâts ───────────────────────── */
+const SHELLDEF = { ap:{D:60,Lp:240,v:1000}, apcr:{D:50,Lp:160,v:1300}, fsds:{D:30,Lp:300,v:1500}, aphe:{D:60,Lp:260,v:900,fill:30,delay:80,boom:1},
+  he:{D:80,Lp:300,v:700,fill:75,delay:5,boom:1}, heat:{D:90,Lp:180,v:1000,vJet:7000}, hesh:{D:100,Lp:300,v:500,fill:80,delay:60,boom:1} };
+const SHELLNAME = { ap:"AP", apcr:"APCR", fsds:"APFSDS", aphe:"APHE", he:"HE", heat:"HEAT", hesh:"HESH" };
+function fuze(s) {
+  const sh = s.shell, d = s.dir; let sv = 0, n = 0;
+  for (const i of sh.idx) if (s.deg[i] > 0) { sv += s.vx[i] * d[0] + s.vy[i] * d[1] + s.vz[i] * d[2]; n++; }
+  if (sh.trig === null && (n === 0 || sv / n < 0.97 * sh.v0)) sh.trig = s.t;
+  if (sh.trig !== null && s.t - sh.trig >= s.p.delay) detonate(s);
+}
+function blastAt(s, cx, cy, cz, strength, radius) {
+  for (let i = 0; i < s.N; i++) {
+    const dx = s.x[i] - cx, dy = s.y[i] - cy, dz = s.z[i] - cz, d = Math.hypot(dx, dy, dz); if (d > radius) continue;
+    const v = strength * (1 - d / radius) * (MA[s.mat[i]].rho > 5e-3 ? 0.5 : 1), dd = d || 1; s.vx[i] += dx / dd * v; s.vy[i] += dy / dd * v; s.vz[i] += dz / dd * v; s.awake[i] = 1;
+  }
+}
+function detonate(s) {
+  const sh = s.shell, p = s.p, boom = p.boom; sh.det = true;
+  let cx = 0, cy = 0, cz = 0; for (const i of sh.fill) { cx += s.x[i]; cy += s.y[i]; cz += s.z[i]; } cx /= sh.fill.length; cy /= sh.fill.length; cz /= sh.fill.length;
+  for (let k = 0; k < s.nb; k++) if (s.bA[k] && s.bi[k] >= s.projStart) { s.bA[k] = 0; s.deg[s.bi[k]]--; s.deg[s.bj[k]]--; s.brk++; }
+  let C = 0, M = 0; for (const i of sh.fill) C += MA[s.mat[i]].rho; for (const i of sh.wall) M += MA[s.mat[i]].rho;
+  const vg = 2.37 * Math.sqrt(boom), vc = vg / Math.sqrt(M / Math.max(C, 1e-9) + 0.5);
+  const kick = (i, v, dT) => { const dx = s.x[i] - cx, dy = s.y[i] - cy, dz = s.z[i] - cz, d = Math.hypot(dx, dy, dz); let ux, uy, uz;
+    if (d < 1) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u); ux = r * Math.cos(a); uy = u; uz = r * Math.sin(a); } else { ux = dx / d; uy = dy / d; uz = dz / d; }
+    s.vx[i] += ux * v; s.vy[i] += uy * v; s.vz[i] += uz * v; s.temp[i] += dT; s.awake[i] = 1; };
+  for (const i of sh.fill) kick(i, vg * (0.5 + 0.5 * Math.random()), 1200 * Math.min(1, boom));
+  for (const i of sh.wall) kick(i, vc * (0.7 + 0.3 * Math.random()), 500 * Math.min(1, boom));
+  const Rb = 450 * Math.sqrt(boom);
+  blastAt(s, cx, cy, cz, 0.12 * boom, Rb);
+  for (let i = 0; i < s.projStart; i++) { const d = Math.hypot(s.x[i] - cx, s.y[i] - cy, s.z[i] - cz); if (d < Rb) s.temp[i] += 450 * (1 - d / Rb) * Math.min(1.5, boom); }
+  logEv(s, "DÉTONATION de l'obus (" + SHELLNAME[sh.typ] + ") en x = " + Math.round(cx) + " mm", "st-bad");
+}
+function logEv(s, txt, cls) { logLines.unshift({ t: s.t, txt, cls }); if (logLines.length > 40) logLines.pop(); renderLog(); }
+function degFrac(s, idxs) { let a = 0, b = 0; for (const i of idxs) { a += s.deg[i]; b += s.deg0[i]; } return b ? 1 - a / b : 0; }
+function maxT(s, idxs) { let m = 0; for (const i of idxs) if (s.temp[i] > m) m = s.temp[i]; return m; }
+function breakBondsAmong(s, setIdx) { for (let k = 0; k < s.nb; k++) if (s.bA[k] && setIdx.has(s.bi[k]) && setIdx.has(s.bj[k])) { s.bA[k] = 0; s.deg[s.bi[k]]--; s.deg[s.bj[k]]--; s.brk++; } }
+function igniteRound(s, r, why) {
+  if (r.ign) return; r.ign = true; const ri = s.rounds.indexOf(r), ch = s.rndChg[ri]; if (!ch.length) return;
+  breakBondsAmong(s, new Set(ch));
+  let cx = 0, cy = 0, cz = 0; for (const i of ch) { cx += s.x[i]; cy += s.y[i]; cz += s.z[i]; } cx /= ch.length; cy /= ch.length; cz /= ch.length;
+  const b = s.p.blast;
+  for (const i of ch) { const dx = s.x[i] - cx, dy = s.y[i] - cy, dz = s.z[i] - cz, d = Math.hypot(dx, dy, dz) || 1, v = (0.05 + 0.20 * Math.random()) * b; s.vx[i] += dx / d * v; s.vy[i] += dy / d * v; s.vz[i] += dz / d * v; s.temp[i] += 700; s.awake[i] = 1; }
+  logEv(s, "Charge enflammée : " + r.label.toLowerCase() + (why ? " (" + why + ")" : ""), "st-warn");
+}
+function updateGame(s) {
+  const p = s.p;
+  s.rounds.forEach((r, ri) => {
+    r.noseDmg = degFrac(s, s.rndNose[ri]); r.chgDmg = degFrac(s, s.rndChg[ri]); r.T = maxT(s, s.rndChg[ri]);
+    if (!r.ign && r.T > p.igT) igniteRound(s, r, "chaleur " + Math.round(r.T) + " K");
+    r.dead = r.noseDmg > 0.12 || r.chgDmg > 0.12;
+    if (!r.ign && r.dead) igniteRound(s, r, "munition touchée");
+  });
+  for (const rack of ["T", "H"]) {
+    const rr = s.rounds.filter(r => r.rack === rack), n = rr.filter(r => r.ign).length;
+    if (rr.length && n >= 1 && !s.blastDone[rack] && p.blast > 0) {
+      s.blastDone[rack] = true; rr.forEach(r => igniteRound(s, r, "réaction en chaîne"));
+      let cx = 0, cy = 0, cz = 0, c = 0; for (const r of rr) for (const i of s.rndChg[s.rounds.indexOf(r)]) { cx += s.x[i]; cy += s.y[i]; cz += s.z[i]; c++; }
+      blastAt(s, cx / c, cy / c, cz / c, 0.35 * p.blast, 1800);
+      logEv(s, "EXPLOSION du chargeur : " + rr[0].label.toLowerCase(), "st-bad");
+    }
+  }
+  for (const m of s.mods) {
+    const idx = s.modParts[m.idx], d = degFrac(s, idx); m.dmg = d; m.T = maxT(s, idx);
+    const was = m.status; let st = m.group === "crew" ? (d > 0.5 ? "bad" : d > 0.08 ? "warn" : "ok") : (d > 0.55 ? "bad" : d > 0.12 ? "warn" : "ok");
+    if (st !== was) { m.status = st; if (st !== "ok") logEv(s, m.name + (m.group === "crew" ? (st === "bad" ? " : hors de combat" : " : blessé") : (st === "bad" ? " : détruit" : " : endommagé")), st === "bad" ? "st-bad" : "st-warn"); }
+  }
+  const d = s.dir; let sc = 0, sv = 0, sx = 0;
+  for (let i = s.projStart; i < s.N; i++) if (s.deg[i] >= 4) { sc++; sv += s.vx[i] * d[0] + s.vy[i] * d[1] + s.vz[i] * d[2]; sx += s.x[i]; }
+  s.core = sc ? sv / sc * 1000 : 0; s.coreN = sc; s.coreX = sc ? sx / sc : 0;
+}
+
+/* ───────────────────────── Rendu WebGL ───────────────────────── */
+const glc = $("gl"), ov = $("ov"), octx = ov.getContext("2d"), gl = glc.getContext("webgl", { antialias: true, alpha: false });
+const VS = "attribute vec3 aPos;attribute vec4 aCol;uniform mat4 uVP;uniform float uSize;varying vec4 vCol;void main(){vec4 p=uVP*vec4(aPos,1.);gl_Position=p;gl_PointSize=max(2.,uSize/max(p.w,1.));vCol=aCol;}";
+const FS = "precision mediump float;varying vec4 vCol;void main(){vec2 c=gl_PointCoord*2.-1.;float r2=dot(c,c);if(r2>1.||vCol.a<.1)discard;float z=sqrt(1.-r2);vec3 n=vec3(c.x,-c.y,z);float l=.3+.7*max(dot(n,normalize(vec3(-.4,.6,.7))),0.);gl_FragColor=vec4(vCol.rgb*l,1.);}";
+function mkProg() { const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); return pr; }
+const prog = mkProg(), aPos = gl.getAttribLocation(prog, "aPos"), aCol = gl.getAttribLocation(prog, "aCol"), uVP = gl.getUniformLocation(prog, "uVP"), uSize = gl.getUniformLocation(prog, "uSize");
+const posBuf = gl.createBuffer(), colBuf = gl.createBuffer(); let posArr = null, colArr = null;
+gl.enable(gl.DEPTH_TEST);
+
+const CAM = { yaw: -0.6, pitch: 0.28, dist: 9500, t: [1800, 1250, 0], fov: 0.7 };
+function camEye() { const cp = Math.cos(CAM.pitch); return [CAM.t[0] + CAM.dist * cp * Math.sin(CAM.yaw), CAM.t[1] + CAM.dist * Math.sin(CAM.pitch), CAM.t[2] + CAM.dist * cp * Math.cos(CAM.yaw)]; }
+function sub3(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; } function norm3(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+let VP = new Float32Array(16), CB = null;
+function updateCam(aspect) {
+  const eye = camEye(), f = norm3(sub3(CAM.t, eye)), r = norm3(cross3(f, [0, 1, 0])), u = cross3(r, f), n = CAM.dist * 0.02, fa = CAM.dist * 12, th = 1 / Math.tan(CAM.fov / 2);
+  const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), (f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2]), 1];
+  const Pm = [th / aspect, 0, 0, 0, 0, th, 0, 0, 0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0], O = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let v = 0; for (let k = 0; k < 4; k++) v += Pm[k * 4 + rr] * V[c * 4 + k]; O[c * 4 + rr] = v; }
+  VP = O; CB = { eye, f, r, u };
+}
+function proj(x, y, z) { const m = VP, w = m[3] * x + m[7] * y + m[11] * z + m[15]; if (w <= 0) return null; return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w, w]; }
+let W = 800, H = 600;
+function resize() { const r = $("wrap").getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; for (const c of [glc, ov]) { c.width = Math.max(2, Math.round(W * d)); c.height = Math.max(2, Math.round(H * d)); } octx.setTransform(d, 0, 0, d, 0, 0); }
+function heatRGB(t) { return [Math.min(255, t * 3 * 255), Math.max(0, Math.min(255, (t - 0.33) * 3 * 255)), Math.max(0, Math.min(255, (t - 0.66) * 3 * 255))]; }
+const LEG = { cut: ["", "", "none"], temp: ["20 °C", "1500 °C", "linear-gradient(90deg,#000,#f00,#ff0,#fff)"], press: ["Tension", "Compression", "linear-gradient(90deg,#3a6cff,#111,#ff3a2a)"], dmg: ["Intact", "Rompu", "linear-gradient(90deg,#4a5568,#ffb020,#ff2a2a)"] };
+function cutZ() { return +$("cutz").value + 1e-3; }
+function drawGL(s) {
+  const N = s.N; if (!posArr || posArr.length !== N * 3) { posArr = new Float32Array(N * 3); colArr = new Uint8Array(N * 4); }
+  const cz = cutZ(), x = s.x, y = s.y, z = s.z;
+  for (let i = 0; i < N; i++) {
+    posArr[3 * i] = x[i]; posArr[3 * i + 1] = y[i]; posArr[3 * i + 2] = z[i];
+    const m = MA[s.mat[i]]; let r, g, b, a = 255;
+    if (z[i] > cz || (aiming && i >= s.projStart)) a = 0;
+    if (view === "cut") {
+      if (i >= s.projStart) { if (s.mat[i] === MIDX.exp) { r = 255; g = 165; b = 40; } else if (s.mat[i] === MIDX.cu) { r = 255; g = 110; b = 60; } else { r = 235; g = 30; b = 40; } } else { r = m.col[0]; g = m.col[1]; b = m.col[2]; }
+      const h = Math.max(0, Math.min(1, (s.temp[i] - 420) / 900)); if (h > 0.02) { const c = heatRGB(0.3 + h * 0.7); r = r * (1 - h) + c[0] * h; g = g * (1 - h) + c[1] * h; b = b * (1 - h) + c[2] * h; }
+      if (s.deg[i] === 0 && i < s.projStart) { r = Math.min(255, r + 50); g = Math.min(255, g + 40); b = Math.min(255, b + 30); }
+    } else if (view === "temp") { const c = heatRGB(Math.max(0, Math.min(1, (s.temp[i] - T0) / 1250))); r = c[0]; g = c[1]; b = c[2]; }
+    else if (view === "press") { const pr = s.cnt[i] ? -s.sumS[i] / s.cnt[i] / (m.sy * 3) : 0, q = Math.max(-1, Math.min(1, pr)); if (q >= 0) { r = 17 + 238 * q; g = 17 + 25 * q; b = 17 + 20 * q; } else { r = 17 + 25 * -q; g = 17 + 90 * -q; b = 17 + 238 * -q; } }
+    else { const f = 1 - s.deg[i] / Math.max(1, s.deg0[i]); if (f < 0.5) { const q = f * 2; r = 74 + 181 * q; g = 85 + 91 * q; b = 104 - 84 * q; } else { const q = (f - 0.5) * 2; r = 255; g = 176 - 134 * q; b = 20 + 22 * q; } }
+    colArr[4 * i] = r; colArr[4 * i + 1] = g; colArr[4 * i + 2] = b; colArr[4 * i + 3] = a;
+  }
+  gl.viewport(0, 0, glc.width, glc.height); gl.clearColor(0.039, 0.051, 0.07, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog); gl.uniformMatrix4fv(uVP, false, VP); gl.uniform1f(uSize, s.dx * 1.15 * glc.height / (2 * Math.tan(CAM.fov / 2)));
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.bufferData(gl.ARRAY_BUFFER, colArr, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+  gl.drawArrays(gl.POINTS, 0, N);
+}
+function drawOverlay(s) {
+  octx.clearRect(0, 0, W, H);
+  const line = (a, b) => { const p = proj(a[0], a[1], a[2]), q = proj(b[0], b[1], b[2]); if (!p || !q) return; octx.moveTo((p[0] * 0.5 + 0.5) * W, (0.5 - p[1] * 0.5) * H); octx.lineTo((q[0] * 0.5 + 0.5) * W, (0.5 - q[1] * 0.5) * H); };
+  octx.strokeStyle = "#1a212c"; octx.lineWidth = 1; octx.beginPath();
+  for (let gx = -3500; gx <= 7500; gx += 500) line([gx, 0, -1500], [gx, 0, 1500]);
+  for (let gz = -1500; gz <= 1500; gz += 500) line([-3500, 0, gz], [7500, 0, gz]); octx.stroke();
+  if (!fired) {
+    const d = s.dir, a = s.aim, A = proj(a[0], a[1], a[2]);
+    octx.strokeStyle = "rgba(255,176,32,.7)"; octx.setLineDash([6, 5]); octx.beginPath(); line([a[0] - d[0] * 3500, a[1] - d[1] * 3500, a[2] - d[2] * 3500], a); octx.stroke(); octx.setLineDash([]);
+    if (A) { const X = (A[0] * 0.5 + 0.5) * W, Y = (0.5 - A[1] * 0.5) * H; octx.strokeStyle = "#ffb020"; octx.lineWidth = 1.5; octx.beginPath(); octx.arc(X, Y, 9, 0, 7); octx.moveTo(X - 14, Y); octx.lineTo(X + 14, Y); octx.moveTo(X, Y - 14); octx.lineTo(X, Y + 14); octx.stroke(); }
+  }
+}
+
+/* ───────────────────────── Interface ───────────────────────── */
+function buildUI() {
+  const ctl = $("ctl"); let html = "";
+  for (const [title, items] of SEC) {
+    html += `<details${title === "Obus" || title === "Point visé" ? " open" : ""}><summary>${title}</summary><div class="grp">`;
+    for (const it of items) {
+      const id = it[0], type = it[1];
+      if (type === "r") html += `<label>${it[2]}<output id="o_${id}"></output><input type="range" id="i_${id}" min="${it[3]}" max="${it[4]}" step="${it[5]}" value="${it[6]}"></label>` + (it[7] ? `<div class="hint">${it[7]}</div>` : "");
+      else if (type === "sel") html += `<label class="sel">${it[2]}<select id="i_${id}">${it[3].map(o => `<option value="${o[0]}"${o[0] === it[4] ? " selected" : ""}>${o[1]}</option>`).join("")}</select></label>`;
+      else html += `<label class="chk"><input type="checkbox" id="i_${id}" ${it[3] ? "checked" : ""}> ${it[2]}</label>`;
+    }
+    html += `</div></details>`;
+  }
+  html += `<details><summary>Scénarios</summary><div class="grp"><div style="display:flex;flex-direction:column;gap:5px">` + Object.entries(PRESETS).map(([k, v]) => `<button data-pre="${k}">${v.name}</button>`).join("") + `</div></div></details>`;
+  ctl.innerHTML = html;
+  for (const [, items] of SEC) for (const it of items) {
+    const el = $("i_" + it[0]), type = it[1], o = $("o_" + it[0]);
+    const read = () => { P[it[0]] = type === "r" ? +el.value : type === "c" ? (el.checked ? 1 : 0) : el.value; if (o) o.textContent = (+el.value).toFixed(it[5] < 1 ? 2 : 0).replace(/\.00$/, ""); };
+    el.addEventListener("input", () => { read(); onParam(it[0]); }); read();
+  }
+  document.querySelectorAll("[data-pre]").forEach(b => b.addEventListener("click", () => applyPreset(PRESETS[b.dataset.pre])));
+}
+const REBUILD = new Set(["shell","D","Lp","elev","yaw","ax","ay","zoff","tGl","mGl","aGl","tLow","tFl","tDk","tRr","mHull","tTf","mTf","tTr","tTb","tGun","mCrew","mAmmoT","mAmmoH","mEng","mFuel","mBreech","mOpt","dx","W","coh","hardM","brit","dist","fill","vmod","vJet","v"]);
+let rebuildTimer = null;
+function onParam(id) {
+  if (quiet) return;
+  if (id === "shell") { quiet = true; const d = SHELLDEF[P.shell]; for (const k in d) setP(k, d[k]); quiet = false; }
+  if (REBUILD.has(id)) { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(reset, 250); }
+}
+function setP(k, v) { P[k] = v; const el = $("i_" + k); if (el) { if (el.type === "checkbox") el.checked = !!v; else el.value = v; el.dispatchEvent(new Event("input")); } }
+const PRESETS = {
+  a: { name: "Flèche tungstène contre la façade de tourelle", v: { shell: "fsds", D: 30, Lp: 300, v: 1500, tTf: 100, mTf: "rha", ax: 2250, ay: 2030, zoff: 0, elev: 0, yaw: 0 } },
+  b: { name: "Obus acier contre le glacis composite", v: { shell: "ap", D: 60, Lp: 240, v: 1000, tGl: 100, mGl: "comp", aGl: 22, ax: 1100, ay: 940, zoff: 0, elev: 0, yaw: 0 } },
+  c: { name: "Tir plongeant dans le toit de tourelle", v: { shell: "ap", D: 50, Lp: 200, v: 1000, tTr: 35, ax: 4450, ay: 2150, zoff: 0, elev: -8, yaw: 0 } },
+  d: { name: "Coup de flanc arrière : moteur", v: { shell: "ap", D: 60, Lp: 240, v: 900, tRr: 40, ax: 6700, ay: 900, zoff: 0, elev: 0, yaw: 0 } },
+  e: { name: "Tir de biais sur le glacis (30°)", v: { shell: "ap", D: 60, Lp: 240, v: 1000, tGl: 100, mGl: "rha", ax: 1100, ay: 940, zoff: 0, elev: 0, yaw: 30 } },
+  f: { name: "APHE contre la façade de tourelle", v: { shell: "aphe", D: 75, Lp: 300, v: 900, fill: 35, delay: 90, boom: 1.5, tTf: 60, mTf: "rha", ax: 2250, ay: 2030, zoff: 0, elev: 0, yaw: 0 } },
+  g: { name: "HEAT contre le glacis", v: { shell: "heat", D: 90, Lp: 180, v: 1000, vJet: 7500, dist: 700, tGl: 100, mGl: "rha", ax: 1100, ay: 940, zoff: 0, elev: 0, yaw: 0 } },
+  h: { name: "HESH sur le toit de la tourelle", v: { shell: "hesh", D: 100, Lp: 300, v: 500, fill: 80, delay: 60, boom: 2, tTr: 35, ax: 3500, ay: 2150, zoff: 0, elev: -15, yaw: 0 } },
+  i: { name: "HE sur l'avant de la coque", v: { shell: "he", D: 80, Lp: 300, v: 700, fill: 75, delay: 5, boom: 1.5, ax: 1100, ay: 940, zoff: 0, elev: 0, yaw: 0 } }
+};
+function applyPreset(pr) { quiet = true; for (const k in pr.v) setP(k, pr.v[k]); quiet = false; reset(); }
+
+function reset() {
+  clearTimeout(rebuildTimer); $("busy").style.display = "flex";
+  setTimeout(() => {
+    S = build(P); fired = false; playing = false; logLines = []; renderLog(); $("bPlay").textContent = "▶ Reprendre"; $("verdict").textContent = "Prêt à tirer"; $("verdict").style.color = "";
+    $("vsub").textContent = "Cliquez sur le char pour viser, puis « Tirer »."; buildContacts(S); renderMods(); $("hT").textContent = "0 µs"; $("hV").textContent = S.N + " particules · " + S.nb + " liens"; $("busy").style.display = "none";
+    CAM.t[2] = 0; if (S.N > 300000) logEv(S, "Beaucoup de particules (" + S.N + ") : augmentez leur taille ou réduisez la largeur de la tranche.", "st-warn");
+  }, 20);
+}
+function fire() { if (!S) return; if (fired) { reset(); setTimeout(fire, 400); return; } fired = true; playing = true; $("bPlay").textContent = "⏸ Pause"; logEv(S, "Tir " + SHELLNAME[P.shell] + " : " + Math.round(P.shell === "heat" ? P.vJet * P.vmod : P.v * P.vmod) + " m/s, calibre " + P.D + " mm, angles " + P.elev + "° / " + P.yaw + "°"); }
+$("bFire").addEventListener("click", fire);
+$("bPlay").addEventListener("click", () => { if (!fired) { fire(); return; } playing = !playing; $("bPlay").textContent = playing ? "⏸ Pause" : "▶ Reprendre"; });
+$("bReset").addEventListener("click", () => reset());
+$("view").addEventListener("change", e => { view = e.target.value; const l = LEG[view]; $("lg0").textContent = l[0]; $("lg1").textContent = l[1]; $("legend").style.background = l[2]; $("legend").style.display = l[2] === "none" ? "none" : "block"; });
+$("legend").style.display = "none";
+function setCam(v) { const V = { "34": [-0.6, 0.28], side: [0, 0], top: [0, 1.5], front: [-1.5708, 0.05], rear: [1.5708, 0.05] }[v]; CAM.yaw = V[0]; CAM.pitch = V[1]; CAM.dist = v === "top" ? 9500 : 9500; CAM.t = [1800, 1250, 0]; }
+$("camv").addEventListener("change", e => setCam(e.target.value));
+
+let drag = null;
+ov.addEventListener("contextmenu", e => e.preventDefault());
+ov.addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, yaw: CAM.yaw, pitch: CAM.pitch, t: CAM.t.slice(), moved: false, pan: e.shiftKey || e.button === 2 }; });
+addEventListener("mousemove", e => {
+  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return;
+  if (drag.pan && CB) { const k = CAM.dist * 2 * Math.tan(CAM.fov / 2) / H; CAM.t = [drag.t[0] - CB.r[0] * dx * k + CB.u[0] * dy * k, drag.t[1] - CB.r[1] * dx * k + CB.u[1] * dy * k, drag.t[2] - CB.r[2] * dx * k + CB.u[2] * dy * k]; }
+  else { CAM.yaw = drag.yaw - dx * 0.006; CAM.pitch = Math.max(-1.5, Math.min(1.5, drag.pitch + dy * 0.006)); }
+});
+addEventListener("mouseup", e => { if (drag && !drag.moved && e.target === ov && !fired && e.button === 0) pick(e); drag = null; });
+ov.addEventListener("wheel", e => { e.preventDefault(); CAM.dist = Math.max(800, Math.min(30000, CAM.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+function pick(e) {
+  if (!S || !CB) return; const r = ov.getBoundingClientRect(), nx = (e.clientX - r.left) / r.width * 2 - 1, ny = 1 - (e.clientY - r.top) / r.height * 2, th = Math.tan(CAM.fov / 2), asp = W / H;
+  const d = norm3([CB.f[0] + CB.r[0] * nx * th * asp + CB.u[0] * ny * th, CB.f[1] + CB.r[1] * nx * th * asp + CB.u[1] * ny * th, CB.f[2] + CB.r[2] * nx * th * asp + CB.u[2] * ny * th]);
+  const cz = cutZ(), eye = CB.eye; let best = -1, bt = 1e18;
+  for (let i = 0; i < S.projStart; i++) {
+    if (S.z[i] > cz) continue; const vx = S.x[i] - eye[0], vy = S.y[i] - eye[1], vz = S.z[i] - eye[2], t = vx * d[0] + vy * d[1] + vz * d[2]; if (t <= 0 || t >= bt) continue;
+    const px = vx - d[0] * t, py = vy - d[1] * t, pz = vz - d[2] * t; if (px * px + py * py + pz * pz < (S.dx * 0.7) ** 2) { best = i; bt = t; }
+  }
+  if (best < 0) return; quiet = true; setP("ax", Math.round(S.x[best] / 10) * 10); setP("ay", Math.max(450, Math.round(S.y[best] / 10) * 10)); setP("zoff", Math.max(-400, Math.min(400, Math.round(S.z[best] / 10) * 10))); quiet = false; reset();
+}
+addEventListener("resize", resize);
+
+function renderLog() { $("log").innerHTML = logLines.slice(0, 14).map(l => `<div class="${l.cls || ""}"><span class="t">${l.t.toFixed(0)} µs</span>${l.txt}</div>`).join(""); }
+const MCOL = { crew: "#e6ecf0", breech: "#c86e46", optic: "#6eaae6", engine: "#96704a", fuel: "#6ec878" };
+function renderMods() {
+  if (!S) return; let h = ""; const stTxt = { ok: "intact", warn: "endommagé", bad: "détruit" };
+  for (const m of S.mods) {
+    const cls = m.status === "bad" ? "st-bad" : m.status === "warn" ? "st-warn" : "st-ok", hp = Math.max(0, 1 - (m.dmg || 0));
+    h += `<div class="mod"><i style="background:${MCOL[m.group] || "#888"}"></i><span>${m.name}</span><span class="${cls}">${m.group === "crew" ? (m.status === "bad" ? "hors de combat" : m.status === "warn" ? "blessé" : "indemne") : stTxt[m.status]}</span><div class="bar"><div style="width:${hp * 100}%;background:${m.status === "bad" ? "#ff5a44" : m.status === "warn" ? "#ffb020" : "#6ee07a"}"></div></div></div>`;
+  }
+  for (const rack of ["T", "H"]) {
+    const rr = S.rounds.filter(r => r.rack === rack); if (!rr.length) continue;
+    const ign = rr.filter(r => r.ign).length, bad = rr.filter(r => r.dead && !r.ign).length;
+    h += `<div class="mod"><i style="background:#f2d03c"></i><span>${rr[0].label} (${rr.length} obus)</span><span class="${ign ? "st-bad" : bad ? "st-warn" : "st-ok"}">${ign ? ign + " enflammé(s)" : bad ? bad + " touché(s)" : "intact"}</span><div class="bar"><div style="width:${(1 - (ign + bad) / rr.length) * 100}%;background:${ign ? "#ff5a44" : bad ? "#ffb020" : "#6ee07a"}"></div></div></div>`;
+  }
+  $("mods").innerHTML = h;
+}
+function verdictText(s) {
+  if (!fired) return null; const T = s.t;
+  const bad = s.mods.filter(m => m.status === "bad").length, warn = s.mods.filter(m => m.status === "warn").length, ign = s.rounds.filter(r => r.ign).length;
+  if (T < 30) return ["Impact…", "#8b95a5", ""];
+  const sub = bad + " module(s) détruit(s), " + warn + " endommagé(s)" + (ign ? ", " + ign + " charge(s) enflammée(s)" : "");
+  if (s.shell.det) return ["Détonation de l'obus" + (bad + warn ? " — dégâts internes" : ""), bad ? "#ff5a44" : "#ffb020", sub];
+  if (s.shell.typ === "heat" && s.coreN === 0) return ["Jet de charge creuse épuisé" + (bad + warn ? " — dégâts internes" : ""), bad ? "#ff5a44" : "#6ee07a", sub];
+  if (s.coreN === 0) return [bad + warn ? "Obus brisé — éclats à l'intérieur" : "Obus brisé contre le blindage", bad ? "#ff5a44" : "#ffb020", sub];
+  if (Math.abs(s.core) < 40 && T > 300) return [bad + warn ? "Obus arrêté après perforation" : "Obus arrêté par le blindage", bad + warn ? "#ffb020" : "#6ee07a", sub];
+  if (s.core < -50) return ["Rebond / ricochet", "#4db4ff", sub];
+  return ["Perforation — l'obus continue à " + Math.round(s.core) + " m/s", "#ff5a44", sub];
+}
+let lastHud = 0, frameN = 0;
+function frame(now) {
+  if (S) {
+    if (playing && S.t < 6000) {
+      S.acc += P.spf * (+$("spd").value) * (S.touched ? 1 : 3); const n = Math.floor(S.acc); S.acc -= n; const t0 = performance.now();
+      for (let k = 0; k < n; k++) { step(S); if (performance.now() - t0 > 30) break; }
+      if (++frameN % 2 === 0) updateGame(S);
+    }
+    updateCam(W / H); drawGL(S); drawOverlay(S);
+    if (now - lastHud > 150) {
+      lastHud = now; $("hT").textContent = S.t.toFixed(0) + " µs";
+      if (fired) { $("hV").textContent = "obus : " + Math.round(S.core) + " m/s · liens rompus " + S.brk + " · particules " + S.N; const v = verdictText(S); if (v) { $("verdict").textContent = v[0]; $("verdict").style.color = v[1]; $("vsub").textContent = v[2]; } renderMods(); }
+    }
+  }
+  requestAnimationFrame(frame);
+}
+buildUI(); resize(); reset(); requestAnimationFrame(frame);
+window.__d = { get S() { return S; }, P, CAM, step, updateGame, verdictText, fire, reset, applyPreset, PRESETS, setPlaying: v => { playing = v; }, setP, get fired() { return fired; }, build, setCam };
+</script>
+</body>
+</html>
