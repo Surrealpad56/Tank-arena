@@ -256,13 +256,13 @@
       const value = input.type === "checkbox" ? input.checked : input.value;
       let propPath = null;
 
-      if (type === "part") {
+      if (targetTtype === "part") {
         if (id === "prop-part-name") propPath = "name";
         if (id === "prop-part-material") propPath = "material";
         if (id === "prop-part-simres") propPath = "simRes";
         if (id === "prop-part-cavity") propPath = "isCavity";
       }
-      if (type === "feature") {
+      if (targetType === "feature") {
         if (id === "prop-feature-suppressed") propPath = "suppressed";
         if (id === "prop-extrude-distance") propPath = ["params", "distance"];
         if (id === "prop-extrude-taper") propPath = ["params", "taperAngle"];
