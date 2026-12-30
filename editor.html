@@ -20,19 +20,26 @@
     <div id="cad-viewport">
       <canvas id="cad-canvas"></canvas>
       <div id="cad-toolbar">
+        <!-- Outils principaux -->
         <button class="cad-btn" data-action="sketch">Esquisse</button>
         <button class="cad-btn" data-action="extrude">Extruder</button>
         <button class="cad-btn" data-action="revolve">Révolver</button>
         <button class="cad-btn" data-action="hole">Percer</button>
-        <button class="cad-btn" data-action="fillet">Filet</button>
-        <button class="cad-btn" data-action="chamfer">Chanfrein</button>
-        <button class="cad-btn" data-action="pattern">Motif</button>
+        <div style="width:1px;height:24px;background:rgba(255,255,255,0.15);margin:0 8px;"></div>
+        <!-- Formes d'esquisse -->
+        <button class="shape-btn" data-shape="line" title="Ligne">➖</button>
+        <button class="shape-btn" data-shape="circle" title="Cercle">⭕</button>
+        <button class="shape-btn" data-shape="rect" title="Rectangle">⬜</button>
+        <button class="shape-btn" data-shape="polygon" title="Polygone">⬡</button>
+        <button class="shape-btn" data-shape="close" title="Fermer l'esquisse">🔒</button>
+        <button class="shape-btn" data-shape="clear" title="Effacer l'esquisse">🗑</button>
+        <div style="width:1px;height:24px;background:rgba(255,255,255,0.15);margin:0 8px;"></div>
         <button class="cad-btn" data-action="material">Matériau</button>
         <button class="cad-btn" data-action="save">Enregistrer</button>
         <button class="cad-btn" data-action="export">Exporter vers le jeu</button>
       </div>
-      <div id="cad-status">Prêt</div>
-      <div id="cad-context">Sélectionnez une entité pour commencer</div>
+      <div id="cad-status">Prêt — créez une esquisse</div>
+      <div id="cad-context">Sélectionnez une forme et cliquez dans la vue 3D</div>
     </div>
     <div id="cad-feature-tree"></div>
     <div id="cad-properties"></div>
