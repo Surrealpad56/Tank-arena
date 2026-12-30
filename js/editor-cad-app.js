@@ -47,7 +47,7 @@
     mouse = new THREE.Vector2();
 
     part = CAD.createPart("part_1", "Char principal");
-    app = {
+    let app = {
       part,
       startSketch: (plane) => startSketch(plane),
       addFeature: (type) => addFeature(type),
