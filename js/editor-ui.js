@@ -256,7 +256,7 @@
       const value = input.type === "checkbox" ? input.checked : input.value;
       let propPath = null;
 
-      if (targetTtype === "part") {
+      if (targetType === "part") {
         if (id === "prop-part-name") propPath = "name";
         if (id === "prop-part-material") propPath = "material";
         if (id === "prop-part-simres") propPath = "simRes";
