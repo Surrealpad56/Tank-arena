@@ -246,7 +246,7 @@
     }
 
     content.innerHTML = html;
-    bindPropertyInputs(target, type);
+    bindPropertyInputs(target, targetType);
   }
 
   function bindPropertyInputs(target, targetType) {
