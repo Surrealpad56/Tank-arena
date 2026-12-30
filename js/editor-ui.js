@@ -1,7 +1,7 @@
 /* ==========================================================================
    EDITOR-UI.JS — Interface utilisateur pour l'éditeur CAO paramétrique
    Gère l'arbre d'historique, le panneau de propriétés, la barre d'outils
-   et la synchronisation avec le noyau CAD.
+   et la synchronisation avec le noyau CAD et l'application Three.js.
    ========================================================================== */
 (function () {
   "use strict";
@@ -9,30 +9,28 @@
   const $$ = s => [...document.querySelectorAll(s)];
 
   let app = null;
-  let selectedFeatureId = null;
-  let selectedSketchId = null;
+  let selectedId = null;
+  let selectedType = null; // 'part', 'sketch', 'feature'
 
+  /* Initialisation */
   function init(cadApp) {
     app = cadApp;
     bindToolbar();
-    bindFeatureTree();
-    bindProperties();
+    bindShapeButtons();
     renderFeatureTree();
     renderProperties();
   }
 
+  /* ───────────── BARRE D'OUTILS ───────────── */
   function bindToolbar() {
     const actions = {
-      "sketch": () => app.startSketch("XY"),
-      "extrude": () => app.addFeature("extrude"),
-      "revolve": () => app.addFeature("revolve"),
-      "hole": () => app.addFeature("hole"),
-      "fillet": () => app.addFeature("fillet"),
-      "chamfer": () => app.addFeature("chamfer"),
-      "pattern": () => app.addFeature("pattern"),
-      "material": () => app.openMaterialPicker(),
-      "save": () => app.saveDesign(),
-      "export": () => app.exportToTankModel()
+      "sketch": () => { app.startSketch("XY"); setStatus("Esquisse créée. Choisissez une forme et cliquez dans la vue."); },
+      "extrude": () => { app.extrudeSelected(); },
+      "revolve": () => { app.revolveSelected(); },
+      "hole": () => { app.holeSelected(); },
+      "material": () => { app.openMaterialPicker(); },
+      "save": () => { app.saveDesign(); },
+      "export": () => { app.exportToTankModel(); }
     };
 
     document.querySelectorAll(".cad-btn").forEach(btn => {
@@ -47,6 +45,41 @@
     });
   }
 
+  /* ───────────── BOUTONS DE FORME D'ESQUISSE ───────────── */
+  function bindShapeButtons() {
+    const container = $("#shape-buttons");
+    if (!container) return;
+
+    const shapes = [
+      { id: "line", label: "Ligne", icon: "➖" },
+      { id: "circle", label: "Cercle", icon: "⭕" },
+      { id: "rect", label: "Rectangle", icon: "⬜" },
+      { id: "arc", label: "Arc", icon: "◐" },
+      { id: "polygon", label: "Polygone", icon: "⬡" },
+      { id: "close", label: "Fermer", icon: "🔒" },
+      { id: "clear", label: "Effacer", icon: "🗑" }
+    };
+
+    container.innerHTML = shapes.map(s => `
+      <button class="shape-btn" data-shape="${s.id}" title="${s.label}">${s.icon}</button>
+    `).join("");
+
+    container.querySelectorAll(".shape-btn").forEach(btn => {
+      btn.onclick = () => {
+        container.querySelectorAll(".shape-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const shape = btn.dataset.shape;
+        app.setSketchTool(shape);
+        setStatus("Outil : " + btn.title + ". Cliquez dans la vue 3D.");
+      };
+    });
+
+    // Ligne par défaut activée
+    const first = container.querySelector('[data-shape="line"]');
+    if (first) first.classList.add("active");
+  }
+
+  /* ───────────── ARBRE D'HISTORIQUE ───────────── */
   function bindFeatureTree() {
     const tree = $("#cad-feature-tree");
     tree.innerHTML = "";
@@ -65,17 +98,18 @@
     tree.querySelectorAll(".ft-item").forEach(el => {
       const id = el.dataset.id;
       el.onclick = () => {
-        selectedFeatureId = id;
-        selectedSketchId = null;
+        selectedId = id;
+        selectedType = el.dataset.type;
         document.querySelectorAll(".ft-item").forEach(e => e.classList.remove("active"));
         el.classList.add("active");
         renderProperties();
+        app.selectObject(id, selectedType);
       };
     });
   }
 
   function renderPart(part) {
-    let html = `<div class="ft-item ${part.isCavity ? "ft-suppressed" : ""}" data-id="${part.id}">
+    let html = `<div class="ft-item ${part.isCavity ? "ft-suppressed" : ""}" data-id="${part.id}" data-type="part">
       <span class="ft-icon">📦</span>
       <span class="ft-name">${escapeHtml(part.name)}</span>
       <div class="ft-actions">
@@ -86,9 +120,9 @@
 
     for (const sketch of part.sketches) {
       html += `
-        <div class="ft-item ft-child" data-id="${sketch.id}">
+        <div class="ft-item ft-child" data-id="${sketch.id}" data-type="sketch">
           <span class="ft-icon">📐</span>
-          <span class="ft-name">Esquisse ${sketch.id.slice(-4)}</span>
+          <span class="ft-name">Esquisse ${sketch.id.slice(-4)} (${sketch.entities.length} ent.)</span>
         </div>
       `;
     }
@@ -99,10 +133,9 @@
       if (feature.type === "extrude") icon = "⬡";
       if (feature.type === "revolve") icon = "🔄";
       if (feature.type === "hole") icon = "⭕";
-      if (feature.type === "fillet") icon = "◌";
 
       html += `
-        <div class="ft-item ${suppressed}" data-id="${feature.id}">
+        <div class="ft-item ${suppressed}" data-id="${feature.id}" data-type="feature">
           <span class="ft-icon">${icon}</span>
           <span class="ft-name">${feature.type.toUpperCase()}</span>
           <div class="ft-actions">
@@ -117,6 +150,7 @@
     return html;
   }
 
+  /* ───────────── PROPRIÉTÉS ───────────── */
   function bindProperties() {
     const panel = $("#cad-properties");
     panel.innerHTML = '<div class="prop-header">PROPRIÉTÉS</div><div class="prop-content"></div>';
@@ -130,19 +164,24 @@
     let target = null;
     let targetType = null;
 
-    if (selectedFeatureId && app.part) {
-      target = app.part.getFeature(selectedFeatureId);
-      targetType = "feature";
-    } else if (selectedSketchId && app.part) {
-      target = app.part.sketches.find(s => s.id === selectedSketchId);
-      targetType = "sketch";
+    if (selectedId && app.part) {
+      if (selectedType === "feature") {
+        target = app.part.getFeature(selectedId);
+        targetType = "feature";
+      } else if (selectedType === "sketch") {
+        target = app.part.getSketch(selectedId);
+        targetType = "sketch";
+      } else if (selectedType === "part") {
+        target = app.part;
+        targetType = "part";
+      }
     } else if (app.part) {
       target = app.part;
       targetType = "part";
     }
 
     if (!target) {
-      content.innerHTML = '<div class="prop-group"><h4>Aucune sélection</h4><div class="muted" style="margin-top:6px">Sélectionnez une pièce, une esquisse ou une feature dans l\'arbre.</div></div>';
+      content.innerHTML = '<div class="prop-group"><h4>Aucune sélection</h4><div class="muted" style="margin-top:6px">Sélectionnez une pièce, une esquisse ou une feature.</div></div>';
       return;
     }
 
@@ -194,6 +233,13 @@
             <input type="number" class="prop-input" id="prop-extrude-distance" value="${target.params.distance}" step="0.1">
           </div>
           <div class="prop-row">
+            <span class="prop-label">Direction</span>
+            <select class="prop-select" id="prop-extrude-direction">
+              <option value="1" ${target.params.direction === 1 ? "selected" : ""}>+Z (vers le haut)</option>
+              <option value="-1" ${target.params.direction === -1 ? "selected" : ""}>-Z (vers le bas)</option>
+            </select>
+          </div>
+          <div class="prop-row">
             <span class="prop-label">Étrochement (°)</span>
             <input type="number" class="prop-input" id="prop-extrude-taper" value="${target.params.taperAngle || 0}" step="0.1">
           </div>
@@ -241,6 +287,10 @@
             <span class="prop-label">Contraintes</span>
             <span class="prop-input" style="background:transparent;border:none;color:#cfcfcf">${target.constraints.length}</span>
           </div>
+          <div class="prop-row">
+            <span class="prop-label">Fermée</span>
+            <span class="prop-input" style="background:transparent;border:none;color:${target.closed ? '#6fdc8c' : '#ff6b6b'}">${target.closed ? "Oui" : "Non"}</span>
+          </div>
         </div>
       `;
     }
@@ -249,22 +299,22 @@
     bindPropertyInputs(target, targetType);
   }
 
-  function bindPropertyInputs(target, targetType) {
-    const inputs = document.querySelectorAll(".prop-input");
+  function bindPropertyInputs(target, type) {
+    const inputs = document.querySelectorAll(".prop-input, .prop-select");
     inputs.forEach(input => {
       const id = input.id;
-      const value = input.type === "checkbox" ? input.checked : input.value;
       let propPath = null;
 
-      if (targetType === "part") {
+      if (type === "part") {
         if (id === "prop-part-name") propPath = "name";
         if (id === "prop-part-material") propPath = "material";
         if (id === "prop-part-simres") propPath = "simRes";
         if (id === "prop-part-cavity") propPath = "isCavity";
       }
-      if (targetType === "feature") {
+      if (type === "feature") {
         if (id === "prop-feature-suppressed") propPath = "suppressed";
         if (id === "prop-extrude-distance") propPath = ["params", "distance"];
+        if (id === "prop-extrude-direction") propPath = ["params", "direction"];
         if (id === "prop-extrude-taper") propPath = ["params", "taperAngle"];
         if (id === "prop-revolve-angle") propPath = ["params", "angle"];
         if (id === "prop-hole-diameter") propPath = ["params", "diameter"];
@@ -273,20 +323,34 @@
 
       if (!propPath) return;
 
-      input.onchange = () => {
-        const newVal = input.type === "checkbox" ? input.checked : parseFloat(input.value) || 0;
+      const setVal = (v) => {
         if (Array.isArray(propPath)) {
           let obj = target;
           for (let i = 0; i < propPath.length - 1; i++) obj = obj[propPath[i]];
-          obj[propPath[propPath.length - 1]] = newVal;
+          obj[propPath[propPath.length - 1]] = v;
         } else {
-          target[propPath] = newVal;
+          target[propPath] = v;
         }
         app.onEdit();
       };
+
+      if (input.type === "checkbox") {
+        input.checked = target[propPath] === true;
+        input.onchange = () => setVal(input.checked);
+      } else if (input.type === "number" || input.tagName === "SELECT") {
+        input.value = target[propPath] ?? "";
+        input.onchange = () => setVal(input.type === "number" ? parseFloat(input.value) || 0 : input.value);
+      }
     });
   }
 
+  /* ───────────── STATUS ───────────── */
+  function setStatus(msg) {
+    const el = $("#cad-status");
+    if (el) el.textContent = msg;
+  }
+
+  /* ───────────── UTILS ───────────── */
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
@@ -295,9 +359,10 @@
     init,
     renderFeatureTree,
     renderProperties,
+    setStatus,
     setSelected: (id, type) => {
-      if (type === "feature") selectedFeatureId = id;
-      if (type === "sketch") selectedSketchId = id;
+      selectedId = id;
+      selectedType = type;
       renderFeatureTree();
       renderProperties();
     }
