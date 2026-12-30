@@ -249,7 +249,7 @@
     bindPropertyInputs(target, type);
   }
 
-  function bindPropertyInputs(target, type) {
+  function bindPropertyInputs(target, targetType) {
     const inputs = document.querySelectorAll(".prop-input");
     inputs.forEach(input => {
       const id = input.id;
