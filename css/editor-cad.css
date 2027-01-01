@@ -1,325 +1,70 @@
 /* ==========================================================================
-   EDITOR-CAD.CSS — Interface CAO paramétrique (corrigée : pas de dépassement)
+   EDITOR-CAD.CSS — Interface de l'Atelier CAO
    ========================================================================== */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0a0d14; color: #e8e8e8; font: 13px/1.35 system-ui, sans-serif; overflow: hidden; }
+button, input, select { font: inherit; }
+.hidden { display: none !important; }
+#cad-bar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #10151e; border-bottom: 1px solid rgba(255,255,255,.1); }
+#cad-bar a { color: #ff9d2b; text-decoration: none; font-weight: 600; }
+#cad-bar .brand { font-weight: 800; letter-spacing: 1px; text-transform: uppercase; font-size: 12px; color: #ff9d2b; }
+#cad-bar input#doc-name { width: 220px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); color: #fff; padding: 5px 9px; border-radius: 6px; }
+#cad-bar .grow { flex: 1; } #save-state { font-size: 11px; color: #7f8a9b; }
+#cad-layout { display: flex; height: calc(100vh - 44px); overflow: hidden; background: #0a0d14; }
+#cad-viewport { flex: 1; position: relative; background: #141a24; overflow: hidden; min-width: 0; }
+#cad-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#cad-overlay { cursor: crosshair; }
+#cad-feature-tree { width: 290px; border-right: 1px solid rgba(255,255,255,.1); background: rgba(0,0,0,.55); overflow-y: auto; font-size: 12px; flex: none; }
+#cad-properties { width: 330px; border-left: 1px solid rgba(255,255,255,.1); background: rgba(0,0,0,.55); overflow-y: auto; font-size: 12px; flex: none; }
+.ft-header, .prop-header { padding: 10px; border-bottom: 1px solid rgba(255,255,255,.1); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #ff9d2b; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
+.ft-item { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.05); cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.ft-item:hover { background: rgba(255,157,43,.1); } .ft-item.active { background: rgba(255,157,43,.2); border-left: 3px solid #ff9d2b; }
+.ft-icon { width: 16px; flex: none; text-align: center; font-size: 12px; } .ft-name { flex: 1; color: #cfcfcf; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ft-name small { color: #7f8a9b; }
+.ft-suppressed { opacity: .45; } .ft-suppressed .ft-name { text-decoration: line-through; } .ft-child { padding-left: 26px; }
+.ft-actions { display: flex; gap: 3px; opacity: 0; transition: opacity .15s; } .ft-item:hover .ft-actions, .ft-actions.on { opacity: 1; }
+.ft-btn { background: transparent; border: 1px solid rgba(255,255,255,.2); color: #cfcfcf; border-radius: 4px; padding: 1px 6px; font-size: 11px; cursor: pointer; } .ft-btn:hover { border-color: #ff9d2b; color: #ff9d2b; }
+.ft-hint { padding: 8px 14px 8px 26px; color: #7f8a9b; font-size: 11px; } .ft-hint.err, .hint.err { color: #ff8a7a; } .ft-warn { color: #ffb020; }
+.prop-group { padding: 10px; border-bottom: 1px solid rgba(255,255,255,.06); } .prop-group h4 { margin: 0 0 8px; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #7f8a9b; }
+.prop-row { display: grid; grid-template-columns: 112px 1fr; gap: 6px 10px; margin-bottom: 6px; align-items: center; } .prop-label { font-size: 11px; color: #cfcfcf; }
+.prop-input, .prop-select { width: 100%; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); color: #e8e8e8; padding: 4px 7px; border-radius: 4px; font-size: 11px; min-width: 0; } .prop-select option { background: #151b26; }
+.prop-input:focus, .prop-select:focus { border-color: #ff9d2b; outline: none; } .prop-color { width: 38px; height: 24px; border: none; border-radius: 4px; padding: 0; cursor: pointer; background: none; }
+.prop-checkbox { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #cfcfcf; margin: 6px 0; } .prop-checkbox input { accent-color: #ff9d2b; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.hint { color: #7f8a9b; font-size: 11px; margin-top: 6px; } .val { color: #ff9d2b; } .val.ok, b.ok { color: #6fdc8c; } .val.bad, b.bad { color: #ff6b6b; }
+.cons { display: grid; grid-template-columns: 1fr 80px 28px; gap: 6px; margin-bottom: 4px; align-items: center; } .btnrow { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+#cad-toolbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; z-index: 50; background: rgba(0,0,0,.72); padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15); backdrop-filter: blur(8px); max-width: calc(100% - 20px); }
+.cad-btn { padding: 7px 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.06); color: #cfcfcf; border-radius: 8px; font-size: 11px; cursor: pointer; white-space: nowrap; transition: .15s; }
+.cad-btn:hover:not(:disabled) { background: rgba(255,255,255,.15); } .cad-btn:disabled { opacity: .35; cursor: default; } .cad-btn.active { border-color: #ff9d2b; color: #fff; background: rgba(255,157,43,.25); font-weight: 700; } .cad-btn.small { padding: 7px 9px; font-weight: 700; min-width: 30px; } .cad-btn.primary { background: #ff9d2b; border-color: #ff9d2b; color: #1a1000; font-weight: 700; }
+.cad-btn .ic { font-size: 13px; } .tb-sep { width: 1px; height: 22px; background: rgba(255,255,255,.18); margin: 0 3px; } .tb-n { color: #9aa6b8; font-size: 11px; display: flex; align-items: center; gap: 5px; } .tb-n input, .tb-n select { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 5px; padding: 3px 4px; width: 62px; font-size: 11px; } .tb-n select { width: 78px; } .tb-n select option { background: #151b26; }
+.tb-menu { position: relative; } .tb-pop { position: absolute; top: calc(100% + 6px); left: 0; background: #151b26; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 4px; z-index: 60; min-width: 250px; } .tb-pop button { display: block; width: 100%; text-align: left; background: none; border: none; color: #dfe5ee; padding: 7px 10px; border-radius: 5px; cursor: pointer; } .tb-pop button:hover { background: rgba(255,157,43,.2); }
+#cad-views { position: absolute; right: 12px; top: 10px; display: flex; flex-direction: column; gap: 4px; z-index: 40; } #cad-views .cad-btn { padding: 5px 10px; background: rgba(0,0,0,.6); }
+#cad-status { position: absolute; bottom: 12px; left: 12px; font-size: 11px; color: rgba(255,255,255,.7); background: rgba(0,0,0,.55); padding: 6px 10px; border-radius: 6px; pointer-events: none; max-width: 62%; }
+#cad-context { position: absolute; bottom: 12px; right: 12px; font-size: 11px; color: rgba(255,255,255,.5); text-align: right; max-width: 300px; pointer-events: none; }
+#toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: #1c2430; border: 1px solid #ff9d2b; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 9000; max-width: 80vw; }
+#modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 8000; } .mbox { background: #121821; border: 1px solid rgba(255,255,255,.2); border-radius: 12px; padding: 18px; min-width: 340px; max-width: 90vw; max-height: 80vh; overflow: auto; } .mbox h3 { margin: 0 0 10px; color: #ff9d2b; } .mrow { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.08); } .mrow small { color: #7f8a9b; }
+@media (max-width: 1100px) and (min-width: 821px) { #cad-feature-tree { width: 220px; } #cad-properties { width: 260px; } }
 
-html, body {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  background: #0a0d14;
-}
-
-#cad-layout {
-  display: flex;
-  flex-direction: row;
-  height: 100%;
-  overflow: hidden;
-  background: #0a0d14;
-  box-sizing: border-box;
-}
-
-#cad-viewport {
-  flex: 1 1 auto;
-  min-width: 0;
-  position: relative;
-  background: linear-gradient(180deg, #1b2636 0%, #0a0d14 100%);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-#cad-viewport canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-#cad-toolbar {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.7);
-  padding: 8px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(10px);
-  gap: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-#cad-status,
-#cad-context {
-  position: absolute;
-  bottom: 10px;
-  font-size: 11px;
-  pointer-events: none;
-}
-
-#cad-status {
-  left: 10px;
-  color: rgba(255, 255, 255, 0.55);
-  background: rgba(0, 0, 0, 0.5);
-  padding: 4px 10px;
-  border-radius: 6px;
-}
-
-#cad-context {
-  right: 10px;
-  color: rgba(255, 255, 255, 0.55);
-  max-width: 280px;
-  text-align: right;
-}
-
-/* Panneaux latéraux : largeur fixe mais bornée, overflow interne */
-#cad-feature-tree,
-#cad-properties {
-  flex: 0 0 300px;
-  max-width: 42vw;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.55);
-  color: #e8e8e8;
-  overflow: hidden;
-  font-family: system-ui, sans-serif;
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-}
-
-#cad-feature-tree {
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-#cad-properties {
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.ft-header {
-  flex: 0 0 auto;
-  padding: 8px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: #ff9d2b;
-  font-size: 11px;
-}
-
-.ft-list {
-  flex: 1 1 auto;
-  overflow-y: auto;
-}
-
-.ft-item {
-  padding: 5px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: background 0.15s;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ft-item:hover {
-  background: rgba(255, 157, 43, 0.1);
-}
-
-.ft-item.active {
-  background: rgba(255, 157, 43, 0.2);
-  border-left: 3px solid #ff9d2b;
-  margin-left: -3px;
-  padding-left: 7px;
-}
-
-.ft-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  font-size: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ft-name {
-  flex: 1;
-  font-size: 11px;
-  color: #cfcfcf;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ft-suppressed {
-  opacity: 0.4;
-  text-decoration: line-through;
-}
-
-.ft-child {
-  padding-left: 20px;
-  font-size: 10px;
-}
-
-.ft-actions {
-  display: flex;
-  gap: 3px;
-  opacity: 0;
-  transition: opacity 0.15s;
-  margin-left: 8px;
-}
-
-.ft-item:hover .ft-actions {
-  opacity: 1;
-}
-
-.ft-btn {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #cfcfcf;
-  border-radius: 3px;
-  padding: 1px 5px;
-  font-size: 9px;
-  cursor: pointer;
-}
-
-.ft-btn:hover {
-  border-color: #ff9d2b;
-  color: #ff9d2b;
-}
-
-/* Propriétés */
-.prop-header {
-  flex: 0 0 auto;
-  padding: 8px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: #ff9d2b;
-  font-size: 11px;
-}
-
-.prop-content {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 8px 12px;
-}
-
-.prop-group {
-  margin-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  padding-bottom: 8px;
-}
-
-.prop-group h4 {
-  margin: 0 0 6px 0;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: #7f8a9b;
-}
-
-.prop-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
-  margin-bottom: 5px;
-}
-
-.prop-label {
-  font-size: 11px;
-  color: #cfcfcf;
-}
-
-.prop-input,
-.prop-select {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #e8e8e8;
-  padding: 3px 7px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-family: monospace;
-  box-sizing: border-box;
-}
-
-.prop-input:focus,
-.prop-select:focus {
-  border-color: #ff9d2b;
-  outline: none;
-}
-
-.prop-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: #cfcfcf;
-  margin-bottom: 4px;
-}
-
-.prop-checkbox input {
-  accent-color: #ff9d2b;
-}
-
-.cad-btn {
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.05);
-  color: #b9c4d0;
-  border-radius: 7px;
-  font-size: 11px;
-  cursor: pointer;
-  transition: 0.2s;
-  white-space: nowrap;
-}
-
-.cad-btn.active {
-  border-color: #ff9d2b;
-  color: #ff9d2b;
-  background: rgba(255, 157, 43, 0.15);
-  font-weight: 700;
-}
-
-.cad-btn:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.cad-btn svg {
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-}
-
-.shape-btn {
-  padding: 6px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.05);
-  color: #b9c4d0;
-  border-radius: 7px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: 0.2s;
-  white-space: nowrap;
-}
-
-.shape-btn.active {
-  border-color: #ff9d2b;
-  color: #ff9d2b;
-  background: rgba(255, 157, 43, 0.15);
-  font-weight: 700;
-}
-
-.shape-btn:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.12);
+#cad-viewport canvas { touch-action: none; }
+.bar-actions { display: contents; } #b-menu, #cad-tabs { display: none; }
+@media (max-width: 820px) {
+  html, body { overscroll-behavior: none; }
+  #cad-bar { gap: 6px; padding: 0 8px; position: relative; } #cad-bar .brand, #save-state { display: none; }
+  #cad-bar input#doc-name { flex: 1; min-width: 0; width: auto; font-size: 16px; } #cad-bar .grow { display: none; }
+  #b-menu { display: inline-block; }
+  .bar-actions { display: none; position: fixed; top: 44px; left: 0; right: 0; z-index: 90; flex-wrap: wrap; gap: 6px; padding: 10px; background: #10151e; border-bottom: 1px solid rgba(255,255,255,.2); box-shadow: 0 12px 24px rgba(0,0,0,.5); }
+  #cad-bar.menu-open .bar-actions { display: flex; } .bar-actions .cad-btn { flex: 1 1 42%; padding: 11px 8px; font-size: 13px; }
+  .cad-btn { min-height: 38px; }
+  #cad-layout { height: calc(100vh - 88px); height: calc(100dvh - 88px); }
+  #cad-feature-tree, #cad-properties { display: none; position: fixed; left: 0; right: 0; bottom: 44px; width: auto; height: 52vh; height: 52dvh; z-index: 70; background: #0a0d14; border: 0; border-top: 2px solid #ff9d2b; }
+  #cad-feature-tree.open, #cad-properties.open { display: block; }
+  #cad-tabs { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 44px; z-index: 80; background: #10151e; border-top: 1px solid rgba(255,255,255,.15); gap: 6px; padding: 3px 8px; padding-bottom: calc(3px + env(safe-area-inset-bottom)); }
+  #cad-tabs .cad-btn { flex: 1; font-size: 13px; }
+  #cad-toolbar { top: 6px; left: 6px; right: 6px; transform: none; max-width: none; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 6px; backdrop-filter: none; scrollbar-width: none; }
+  #cad-toolbar::-webkit-scrollbar { display: none; } #cad-toolbar > * { flex: none; }
+  .tb-pop { position: fixed; top: 62px; left: 8px; right: 8px; min-width: 0; } .tb-pop button { padding: 12px; font-size: 14px; }
+  #cad-views { right: 6px; top: auto; bottom: 8px; flex-direction: row; gap: 3px; } #cad-views .cad-btn { padding: 6px 7px; font-size: 11px; min-height: 32px; }
+  #cad-status { left: 6px; right: 6px; bottom: 48px; max-width: none; font-size: 12px; } #cad-context { display: none; }
+  .prop-row { grid-template-columns: 96px 1fr; } input, select, textarea { font-size: 16px; }
+  .mbox { min-width: 0 !important; width: 92vw; max-height: 86vh; overflow-y: auto; }
+  #toast { bottom: 100px; max-width: 92vw; }
 }
