@@ -1,370 +1,175 @@
 /* ==========================================================================
-   EDITOR-UI.JS — Interface utilisateur pour l'éditeur CAO paramétrique
-   Gère l'arbre d'historique, le panneau de propriétés, la barre d'outils
-   et la synchronisation avec le noyau CAD et l'application Three.js.
+   EDITOR-UI.JS — Interface de l'Atelier CAO : barre d'outils, arbre
+   d'historique, panneau de propriétés, fenêtres, messages.
    ========================================================================== */
-(function () {
+(function (G) {
   "use strict";
   const $ = s => document.querySelector(s);
-  const $$ = s => [...document.querySelectorAll(s)];
+  const CAD = G.TankCAD;
+  let app = null, S = null, toastT = 0;
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = v => (Math.round(v * 100) / 100);
 
-  let app = null;
-  let selectedId = null;
-  let selectedType = null; // 'part', 'sketch', 'feature'
+  function init(a) { app = a; S = a.S; bindStatic(); refresh(); }
 
-  /* Initialisation */
-  function init(cadApp) {
-    app = cadApp;
-    bindToolbar();
-    bindShapeButtons();
-    renderFeatureTree();
-    renderProperties();
+  /* ───────────── Barre d'outils ───────────── */
+  const TOOLS = [["select", "S", "Sélection / déplacer", "⌖"], ["line", "L", "Ligne (polyligne)", "╱"], ["rect", "R", "Rectangle", "▭"], ["circle", "C", "Cercle", "◯"], ["arc", "A", "Arc par 3 points", "◠"], ["polygon", "P", "Polygone régulier", "⬡"]];
+  const CONS = [["hor", "Horizontale", "H"], ["ver", "Verticale", "V"], ["par", "Parallèles", "∥"], ["perp", "Perpendiculaires", "⊥"], ["eq", "Égales", "="], ["fix", "Fixer / libérer un point", "🔒"], ["dim", "Coter (longueur, distance, rayon)", "↔"]];
+  function renderToolbar() {
+    const sk = S.mode === "sketch", b = (cls, act, label, extra, title) => `<button class="cad-btn ${cls || ""}" data-act="${act}" ${title ? `title="${esc(title)}"` : ""} ${extra || ""}>${label}</button>`, sep = '<div class="tb-sep"></div>';
+    let h = "";
+    if (!sk) {
+      h += `<div class="tb-menu"><button class="cad-btn ${S.pending === "sketchface" ? "active" : ""}" data-act="plane-menu">Esquisse ▾</button><div class="tb-pop hidden" id="plane-pop">
+        <button data-act="sketch" data-v="XY">Profil (plan XY) — vue de côté</button><button data-act="sketch" data-v="XZ">Dessus (plan XZ)</button><button data-act="sketch" data-v="YZ">Face (plan YZ)</button><button data-act="sketchface">Sur une face du solide…</button></div></div>`;
+      h += b(S.sel.kind === "feature" && app.part().feature(S.sel.id) && app.part().feature(S.sel.id).type === "extrude" ? "active" : "", "feat-extrude", "Extruder", "", "Donner de l'épaisseur à l'esquisse (ou couper la matière)");
+      h += b("", "feat-revolve", "Révolution", "", "Faire tourner l'esquisse autour d'un axe");
+      h += b(S.pending === "hole" ? "active" : "", "feat-hole", "Percer", "", "Cliquer une face pour y percer un trou");
+      h += b("", "feat-shell", "Coque", "", "Évider le solide : épaisseur des parois (blindage), par face");
+      h += b(S.pending === "fillet" ? "active" : "", "feat-fillet", "Congé", "", "Arrondir une arête : cliquer l'arête");
+      h += b(S.pending === "chamfer" ? "active" : "", "feat-chamfer", "Chanfrein", "", "Couper une arête en biseau : cliquer l'arête");
+      h += b(S.chain ? "active" : "", "toggle-chain", "⛓ Tangentes", "", "Congé/chanfrein : suivre automatiquement les arêtes tangentes (bord d'un trou, d'un arc)");
+      h += sep + b("", "focus-material", "Matériau", "", "Matériau et couleur de la pièce sélectionnée");
+    } else {
+      for (const [t, k, tip, ic] of TOOLS) h += b(S.tool === t ? "active" : "", "tool", `<span class="ic">${ic}</span> ${tip.split(" (")[0].split(" /")[0]}`, `data-v="${t}"`, `${tip} — touche ${k}`);
+      if (S.tool === "polygon") h += `<label class="tb-n">côtés <input type="number" min="3" max="64" value="${S.polySides}" id="poly-n"></label>`;
+      h += sep; for (const [t, tip, ic] of CONS) h += b("small", "cons", ic, `data-v="${t}"`, tip);
+      h += sep + `<label class="tb-n">grille <select id="snap">${[0, 10, 25, 50, 100, 250].map(v => `<option value="${v}" ${S.snap === v ? "selected" : ""}>${v ? v + " mm" : "libre"}</option>`).join("")}</select></label>`;
+      h += sep + b("primary", "finish-sketch", "✔ Terminer l'esquisse", "", "Entrée");
+    }
+    $("#cad-toolbar").innerHTML = h;
+    const sn = $("#snap"); if (sn) sn.onchange = () => app.setSnap(sn.value); const pn = $("#poly-n"); if (pn) pn.onchange = () => { app.setSides(pn.value); };
   }
 
-  /* ───────────── BARRE D'OUTILS ───────────── */
-  function bindToolbar() {
-    const actions = {
-      "sketch": () => { app.startSketch("XY"); setStatus("Esquisse créée. Choisissez une forme et cliquez dans la vue."); },
-      "extrude": () => { app.extrudeSelected(); },
-      "revolve": () => { app.revolveSelected(); },
-      "hole": () => { app.holeSelected(); },
-      "material": () => { app.openMaterialPicker(); },
-      "save": () => { app.saveDesign(); },
-      "export": () => { app.exportToTankModel(); }
-    };
-
-    document.querySelectorAll(".cad-btn").forEach(btn => {
-      const action = btn.dataset.action;
-      if (actions[action]) {
-        btn.onclick = () => {
-          document.querySelectorAll(".cad-btn").forEach(b => b.classList.remove("active"));
-          btn.classList.add("active");
-          actions[action]();
-        };
+  /* ───────────── Arbre ───────────── */
+  function renderTree() {
+    const d = S.doc; let h = `<div class="ft-header">Arbre d'historique <button class="ft-btn" data-act="add-part" title="Ajouter une pièce">+ Pièce</button></div>`;
+    h += `<div class="ft-item ${S.sel.kind === "doc" ? "active" : ""}" data-sel="doc"><span class="ft-icon">🚜</span><span class="ft-name"><b>${esc(d.name)}</b></span></div>`;
+    for (const p of d.parts) {
+      const act = p.id === S.partId, ev = p.evaluate(), errs = Object.keys(ev.errors).length;
+      h += `<div class="ft-item ${S.sel.kind === "part" && S.sel.id === p.id ? "active" : ""} ${p.hidden ? "ft-suppressed" : ""}" data-sel="part" data-id="${p.id}"><span class="ft-icon">${p.isCavity ? "▦" : "📦"}</span><span class="ft-name">${esc(p.name)} <small>${CAD.GROUPS[p.grp]}</small></span>
+        <div class="ft-actions on"><button class="ft-btn" data-act="toggle-part" data-id="${p.id}" title="${p.hidden ? "Afficher" : "Masquer"}">${p.hidden ? "◌" : "◉"}</button><button class="ft-btn" data-act="del-part" data-id="${p.id}" title="Supprimer la pièce">✕</button></div></div>`;
+      if (!act) continue;
+      for (const s of p.sketches) h += `<div class="ft-item ft-child ${S.sel.kind === "sketch" && S.sel.id === s.id ? "active" : ""} ${s.hide ? "ft-suppressed" : ""}" data-sel="sketch" data-id="${s.id}"><span class="ft-icon">📐</span><span class="ft-name">${esc(s.name)} <small>${s.loops().length ? s.loops().length + " contour(s)" : s.ents.length ? "ouverte" : "vide"}</small></span>
+        <div class="ft-actions"><button class="ft-btn" data-act="edit-sketch" data-id="${s.id}" title="Modifier l'esquisse">✎</button><button class="ft-btn" data-act="toggle-sketch" data-id="${s.id}" title="Afficher / masquer">${s.hide ? "◌" : "◉"}</button><button class="ft-btn" data-act="del-sketch" data-id="${s.id}" title="Supprimer">✕</button></div></div>`;
+      for (const f of p.features) {
+        const ic = { extrude: "⬡", revolve: "⟳", hole: "◎", box: "▣", shell: "▢", fillet: "◜", chamfer: "◿" }[f.type] || "⚙", er = ev.errors[f.id];
+        h += `<div class="ft-item ft-child ${S.sel.kind === "feature" && S.sel.id === f.id ? "active" : ""} ${f.suppressed ? "ft-suppressed" : ""}" data-sel="feature" data-id="${f.id}"><span class="ft-icon">${ic}</span><span class="ft-name">${esc(f.name)} <small>${f.p.op === "cut" ? "coupe" : f.type === "hole" || f.type === "shell" || f.type === "fillet" || f.type === "chamfer" ? "" : "ajout"}</small>${er ? ` <span class="ft-warn" title="${esc(er)}">⚠</span>` : ""}</span>
+          <div class="ft-actions"><button class="ft-btn" data-act="feat-up" data-id="${f.id}" title="Monter">↑</button><button class="ft-btn" data-act="feat-down" data-id="${f.id}" title="Descendre">↓</button><button class="ft-btn" data-act="feat-supp" data-id="${f.id}" title="${f.suppressed ? "Réactiver" : "Désactiver"}">${f.suppressed ? "↻" : "⏹"}</button><button class="ft-btn" data-act="feat-del" data-id="${f.id}" title="Supprimer">✕</button></div></div>`;
       }
+      if (!p.sketches.length && !p.features.length) h += `<div class="ft-hint">Commencez par « Esquisse ».</div>`;
+      if (errs) h += `<div class="ft-hint err">${errs} fonction(s) en erreur — survolez ⚠</div>`;
+    }
+    $("#cad-feature-tree").innerHTML = h;
+  }
+
+  /* ───────────── Propriétés ───────────── */
+  const row = (label, input) => `<div class="prop-row"><span class="prop-label">${label}</span>${input}</div>`;
+  const inp = (scope, id, key, v, type, extra) => `<input class="prop-input" data-s="${scope}" data-i="${id == null ? "" : id}" data-k="${key}" type="${type || "text"}" value="${esc(v)}" ${extra || ""}>`;
+  const sel = (scope, id, key, v, opts) => `<select class="prop-select" data-s="${scope}" data-i="${id == null ? "" : id}" data-k="${key}">${Object.entries(opts).map(([k, l]) => `<option value="${k}" ${String(v) === String(k) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const chk = (scope, id, key, v, label) => `<label class="prop-checkbox"><input type="checkbox" data-s="${scope}" data-i="${id == null ? "" : id}" data-k="${key}" ${v ? "checked" : ""}> ${label}</label>`;
+  function renderProps() {
+    const d = S.doc, p = app.part(); let h = `<div class="prop-header">Propriétés</div>`;
+    if (S.mode === "sketch") h += sketchProps(); 
+    else if (S.sel.kind === "doc") {
+      const vehicles = (typeof TECH_TREE !== "undefined") ? Object.fromEntries([["", "— aucun —"]].concat(Object.keys(TECH_TREE).map(k => [k, k]))) : null;
+      h += `<div class="prop-group"><h4>Char</h4>${row("Nom", inp("doc", null, "name", d.name))}${row("Peinture", `<input class="prop-color" type="color" data-s="doc" data-i="" data-k="c1" value="${d.props.c1}">`)}${row("Camouflage", sel("doc", null, "camo", d.props.camo, { none: "Unie", woodland: "Forêt", stripes: "Bandes", spots: "Léopard", streaks: "Hiver" }))}</div>
+        <div class="prop-group"><h4>Repères d'articulation (mètres)</h4>${row("Axe de tourelle X / Y", `<span class="two">${inp("doc", null, "tp0", d.props.tp[0], "number", 'step="0.05"')}${inp("doc", null, "tp1", d.props.tp[1], "number", 'step="0.05"')}</span>`)}${row("Axe de canon X / Y", `<span class="two">${inp("doc", null, "gp0", d.props.gp[0], "number", 'step="0.05"')}${inp("doc", null, "gp1", d.props.gp[1], "number", 'step="0.05"')}</span>`)}
+        <div class="hint">Les pièces du groupe « Tourelle » sont exportées relativement à l'axe de tourelle, celles du « Canon » relativement à l'axe du canon. Dessinez tout dans le repère de la caisse (origine au sol, au centre ; +X avant).</div>${vehicles ? row("Gabarit", sel("doc", null, "base", d.props.base || "", vehicles)) : ""}</div>
+        <div class="prop-group"><h4>Résumé</h4><div class="hint">${d.parts.length} pièce(s) · ${d.parts.reduce((n, q) => n + q.evaluate().polys.length, 0)} faces</div></div>`;
+    } else if (S.sel.kind === "part" && p) {
+      h += `<div class="prop-group"><h4>Pièce</h4>${row("Nom", inp("part", p.id, "name", p.name))}${row("Groupe", sel("part", p.id, "grp", p.grp, CAD.GROUPS))}${row("Matériau", sel("part", p.id, "material", p.material, CAD.MATERIALS))}
+        ${row("Couleur", `<span class="two"><input class="prop-color" type="color" data-s="part" data-i="${p.id}" data-k="color" value="${p.color || CAD.MAT_COLOR[p.material]}"><button class="ft-btn" data-act="reset-color" data-id="${p.id}">auto</button></span>`)}
+        ${chk("part", p.id, "paint", p.paint, "Prend la peinture / camouflage du char")}${chk("part", p.id, "mirror", p.mirror, "Symétrique (copie miroir côté gauche)")}${chk("part", p.id, "hidden", p.hidden, "Masquée")}
+        ${row("Résolution sim. (mm)", inp("part", p.id, "simRes", p.simRes, "number", 'step="0.5" min="0.5"'))}${chk("part", p.id, "isCavity", p.isCavity, "Volume creux / module (réservoir, soute, moteur…)")}
+        ${p.isCavity ? row("Type de module", sel("part", p.id, "modKind", p.modKind, CAD.MODULE_KINDS)) + `<div class="hint">Exporté comme module interne (boîte englobante) et non comme blindage.</div>` : ""}</div>
+        <div class="prop-group"><h4>Mesures</h4>${measures(p)}</div>`;
+    } else if (S.sel.kind === "sketch" && p) {
+      const s = p.sketch(S.sel.id); if (s) h += `<div class="prop-group"><h4>Esquisse</h4>${row("Nom", inp("sketch", s.id, "name", s.name))}${row("Plan", `<span class="val">${CAD.PLANE_NAMES[s.plane.type]}</span>`)}${s.plane.type !== "custom" ? row("Décalage (mm)", inp("sketch", s.id, "offset", s.plane.offset || 0, "number", 'step="10"')) : ""}${row("Entités", `<span class="val">${s.ents.length}</span>`)}${row("Contours fermés", `<span class="val ${s.loops().length ? "ok" : "bad"}">${s.loops().length}</span>`)}
+        <div class="btnrow"><button class="cad-btn" data-act="edit-sketch" data-id="${s.id}">Modifier l'esquisse</button><button class="cad-btn" data-act="del-sketch" data-id="${s.id}">Supprimer</button></div></div>`;
+    } else if (S.sel.kind === "feature" && p) {
+      const f = p.feature(S.sel.id); if (f) h += featureProps(p, f);
+    }
+    $("#cad-properties").innerHTML = h;
+  }
+  function measures(p) { const ev = p.evaluate(); if (!ev.polys.length) return '<div class="hint">Pas encore de solide.</div>'; const b = G.CADGeo.bounds(ev.polys), vol = G.CADGeo.signedVolume(ev.polys) / 1e9, rho = { rha: 7850, hard: 7850, al: 2700, comp: 3200, w: 17600 }[p.material] || 7850; return `<div class="hint">Dimensions : ${num(b[3] - b[0])} × ${num(b[4] - b[1])} × ${num(b[5] - b[2])} mm<br>Volume : ${num(vol * 1000)} L · Masse (plein) : ${num(vol * rho)} kg<br>${ev.polys.length} faces</div>`; }
+  const GEO_len = e => Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1], e.b[2] - e.a[2]);
+  function featureProps(p, f) {
+    const P = f.p, ev = p.evaluate(), er = ev.errors[f.id]; let h = `<div class="prop-group"><h4>${esc(f.name)}</h4>${row("Nom", inp("feat", f.id, "name", f.name))}${chk("feat", f.id, "suppressed", f.suppressed, "Désactivée")}`;
+    if (f.type === "extrude" || f.type === "revolve") h += row("Esquisse", sel("feat", f.id, "sketchId", P.sketchId, Object.fromEntries(p.sketches.map(s => [s.id, s.name])))) + row("Opération", sel("feat", f.id, "op", P.op, { add: "Ajout de matière", cut: "Coupe (enlève de la matière)" }));
+    if (f.type === "extrude") h += chk("feat", f.id, "through", P.through, "Jusqu'au bout (traversant)") + (P.through ? "" : row("Distance (mm)", inp("feat", f.id, "dist", P.dist, "number", 'step="10" min="0.1"'))) + row("Direction", sel("feat", f.id, "dir", P.dir === -1 ? -1 : 1, { 1: "Selon la normale du plan", "-1": "Inverse" })) + chk("feat", f.id, "sym", P.sym, "Symétrique (de part et d'autre du plan)") + row("Dépouille (°)", inp("feat", f.id, "taper", P.taper || 0, "number", 'step="0.5" min="-60" max="60"')) + row("Décalage du dessus (mm)", inp("feat", f.id, "endOffset", P.endOffset || 0, "number", 'step="10"')) + '<div class="hint">Tronc de pyramide : un décalage ou une dépouille <b>positif</b> rétrécit la face du dessus, un <b>négatif</b> l\'agrandit. Le décalage (en mm, mesuré perpendiculairement aux côtés) remplace la dépouille s\'il est non nul. Il est limité automatiquement avant que la forme ne se referme.</div>';
+    if (f.type === "revolve") { const sk = p.sketch(P.sketchId), axes = { x: "Axe horizontal de l'esquisse", y: "Axe vertical de l'esquisse" }; if (sk) for (const e of sk.ents) if (e.t === "line" && e.cst) axes[e.id] = "Ligne de construction"; h += row("Axe", sel("feat", f.id, "axis", P.axis, axes)) + row("Angle (°)", inp("feat", f.id, "angle", P.angle, "number", 'step="5" min="1" max="360"')) + `<div class="hint">Astuce : l'axe doit être sur le bord de la forme ; une ligne de construction peut servir d'axe.</div>`; }
+    if (f.type === "fillet" || f.type === "chamfer") h += row(f.type === "fillet" ? "Rayon (mm)" : "Distance (mm)", inp("feat", f.id, "size", P.size, "number", 'step="1" min="0.1"')) + '<div class="hint">Arête de ' + num(Math.max(...(P.edges || [P.edge]).map(GEO_len))) + " mm · " + (P.edges || [P.edge]).length + " arête(s). Maj+clic (commande active) ajoute une arête. Convexe : enlève de la matière ; concave : en ajoute. Si la forme change avant cette fonction, l'arête est recherchée la plus proche avec les mêmes faces (⚠ si introuvable).</div>";
+    if (f.type === "shell") { const T = P.t || {}, tin = (k, lab) => row(lab, inp("feat", f.id, "t." + k, T[k] === undefined ? "" : T[k], "text", 'inputmode="decimal" placeholder="général"')); h += row("Épaisseur générale (mm)", inp("feat", f.id, "thick", P.thick, "number", 'step="5" min="0"')) + '<div class="hint">Épaisseur par face (laisser vide = épaisseur générale, <b>0</b> = face ouverte) :</div>' + tin("px", "Avant (+X)") + tin("nx", "Arrière (−X)") + tin("py", "Dessus (+Y)") + tin("ny", "Dessous (−Y)") + tin("pz", "Droite (+Z)") + tin("nz", "Gauche (−Z)") + '<div class="hint">Les faces inclinées (glacis, tronc de pyramide) prennent l\'épaisseur générale. Forme convexe uniquement : pavé, prisme, tronc de pyramide. Pour une forme creuse plus complexe, dessinez un contour avec un vide intérieur puis extrudez.</div>'; }
+    if (f.type === "hole") h += row("Diamètre (mm)", inp("feat", f.id, "dia", P.dia, "number", 'step="5" min="1"')) + chk("feat", f.id, "through", P.through, "Traversant") + (P.through ? "" : row("Profondeur (mm)", inp("feat", f.id, "depth", P.depth, "number", 'step="5" min="1"'))) + row("Position X / Y / Z", `<span class="three">${[0, 1, 2].map(i => inp("feat", f.id, "o." + i, num(P.o[i]), "number", 'step="10"')).join("")}</span>`);
+    h += er ? `<div class="hint err">⚠ ${esc(er)}</div>` : ""; return h + "</div>";
+  }
+  function sketchProps() {
+    const sk = app.sketch(); if (!sk) return ""; let h = `<div class="prop-group"><h4>${esc(sk.name)} — ${CAD.PLANE_NAMES[sk.plane.type]}</h4><div class="hint">Contours fermés : <b class="${sk.loops().length ? "ok" : "bad"}">${sk.loops().length}</b> · Entités : ${sk.ents.length}<br>Outil : <b>${TOOLS.find(t => t[0] === S.tool)[2]}</b>. Clic droit ou Échap : arrêter la ligne en cours. Clic sur un point existant pour raccorder.</div></div>`;
+    const E = S.skSel.map(s => s.k === "ent" ? sk.ent(s.id) : null).filter(Boolean), P = S.skSel.filter(s => s.k === "pt").map(s => sk.pt(s.id)).filter(Boolean);
+    if (E.length === 1 && E[0].t === "line") { const e = E[0], a = sk.pt(e.a), b = sk.pt(e.b), ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; h += `<div class="prop-group"><h4>Ligne</h4>${row("Longueur (mm)", inp("len", e.id, "v", num(sk.lineLen(e)), "number", 'step="10"'))}${row("Angle (°)", inp("ang", e.id, "v", num(ang), "number", 'step="1"'))}${chk("ent", e.id, "cst", e.cst, "Ligne de construction (axe)")}</div>`; }
+    else if (E.length === 1) { const e = E[0], c = sk.pt(e.c); h += `<div class="prop-group"><h4>${e.t === "circle" ? "Cercle" : "Arc"}</h4>${row("Rayon (mm)", inp("rad", e.id, "v", num(sk.radiusOf(e)), "number", 'step="5"'))}${row("Centre X / Y", `<span class="two">${inp("pt", c.id, "x", num(c.x), "number")}${inp("pt", c.id, "y", num(c.y), "number")}</span>`)}</div>`; }
+    if (P.length === 1) { const q = P[0]; h += `<div class="prop-group"><h4>Point</h4>${row("X (mm)", inp("pt", q.id, "x", num(q.x), "number", 'step="10"'))}${row("Y (mm)", inp("pt", q.id, "y", num(q.y), "number", 'step="10"'))}${q.fix ? '<div class="hint">🔒 Point fixé</div>' : ""}</div>`; }
+    if (E.length > 1 || P.length > 1) h += `<div class="prop-group"><h4>Sélection</h4><div class="hint">${E.length} entité(s), ${P.length} point(s). Utilisez les contraintes de la barre d'outils.</div></div>`;
+    if (sk.cons.length) { h += `<div class="prop-group"><h4>Contraintes & cotes</h4>`; const NAMES = { hor: "Horizontale", ver: "Verticale", len: "Longueur", dist: "Distance", par: "Parallèles", perp: "Perpendiculaires", eq: "Égales", rad: "Rayon", ang: "Angle" }; for (const k of sk.cons) h += `<div class="cons"><span>${NAMES[k.t] || k.t}</span>${k.v !== undefined ? inp("cons", k.id, "v", num(k.v), "number", 'step="1"') : "<span></span>"}<button class="ft-btn" data-act="del-cons" data-id="${k.id}" title="Supprimer">✕</button></div>`; h += `</div>`; }
+    return h;
+  }
+
+  /* ───────────── Statut, messages, fenêtres ───────────── */
+  function status(m) { const el = $("#cad-status"); if (el) el.textContent = m; }
+  function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 3800); }
+  function modal(html) { const m = $("#modal"); m.innerHTML = `<div class="mbox">${html}</div>`; m.classList.remove("hidden"); m.onclick = e => { if (e.target === m) closeModal(); }; }
+  function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHTML = ""; }
+  function openList() {
+    const l = CAD.Store.list(); modal(`<h3>Ouvrir un projet</h3>${l.length ? l.map(x => `<div class="mrow"><span><b>${esc(x.name)}</b> <small>${x.parts} pièce(s) · ${new Date(x.t).toLocaleString("fr-FR")}</small></span><span><button class="cad-btn" data-m="open" data-id="${x.id}">Ouvrir</button> <button class="cad-btn" data-m="del" data-id="${x.id}">✕</button></span></div>`).join("") : '<div class="hint">Aucun projet enregistré.</div>'}<div class="btnrow"><button class="cad-btn" data-m="close">Fermer</button></div>`);
+  }
+  function openApply() {
+    const keys = (typeof TECH_TREE !== "undefined") ? Object.keys(TECH_TREE) : null; modal(`<h3>Utiliser en jeu</h3><div class="hint">Le char « ${esc(S.doc.name)} » est enregistré dans votre hangar. Choisissez le véhicule dont il remplacera l'apparence (les statistiques ne changent pas).</div>${keys ? `<select id="a-tank" class="prop-select" style="margin:8px 0">${keys.map(k => `<option value="${esc(k)}" ${k === S.doc.props.base ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>` : `<input id="a-tank" class="prop-input" placeholder="Clé du véhicule (ex. Tiger_I)" style="margin:8px 0" value="${esc(S.doc.props.base || "")}">`}<div class="btnrow"><button class="cad-btn primary" data-m="apply">Utiliser</button><button class="cad-btn" data-m="send">Seulement l'envoyer au hangar</button><button class="cad-btn" data-m="close">Annuler</button></div>`);
+  }
+
+  /* ───────────── Évènements ───────────── */
+  function bindStatic() {
+    document.addEventListener("click", e => {
+      const pop = $("#plane-pop"); if (pop && !e.target.closest(".tb-menu")) pop.classList.add("hidden");
+      const m = e.target.closest("[data-m]"); if (m) { const a = m.dataset.m, id = m.dataset.id;
+        if (a === "close") closeModal(); else if (a === "open") { closeModal(); app.openDoc(id); } else if (a === "del") { if (confirm("Supprimer ce projet ?")) { CAD.Store.remove(id); openList(); } }
+        else if (a === "send") { const ok = app.sendToGame(); closeModal(); if (ok) toast("Char envoyé au hangar."); } else if (a === "apply") { const k = $("#a-tank").value.trim(); S.doc.props.base = k || null; closeModal(); if (app.applyTo(k)) toast("Actif sur " + (k || "—") + " — visible dans le hangar et au combat."); }
+        return; }
+      const b = e.target.closest("[data-act]"); if (b) { e.stopPropagation(); act(b.dataset.act, b.dataset.id, b.dataset.v, b); return; }
+      const it = e.target.closest("[data-sel]"); if (it) { const k = it.dataset.sel; app.select(k, it.dataset.id || null); }
     });
-  }
-
-  /* ───────────── BOUTONS DE FORME D'ESQUISSE ───────────── */
-  function bindShapeButtons() {
-    const container = $("#shape-buttons");
-    if (!container) return;
-
-    const shapes = [
-      { id: "line", label: "Ligne", icon: "➖" },
-      { id: "circle", label: "Cercle", icon: "⭕" },
-      { id: "rect", label: "Rectangle", icon: "⬜" },
-      { id: "arc", label: "Arc", icon: "◐" },
-      { id: "polygon", label: "Polygone", icon: "⬡" },
-      { id: "close", label: "Fermer", icon: "🔒" },
-      { id: "clear", label: "Effacer", icon: "🗑" }
-    };
-
-    container.innerHTML = shapes.map(s => `
-      <button class="shape-btn" data-shape="${s.id}" title="${s.label}">${s.icon}</button>
-    `).join("");
-
-    container.querySelectorAll(".shape-btn").forEach(btn => {
-      btn.onclick = () => {
-        container.querySelectorAll(".shape-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        const shape = btn.dataset.shape;
-        app.setSketchTool(shape);
-        setStatus("Outil : " + btn.title + ". Cliquez dans la vue 3D.");
-      };
+    document.addEventListener("change", e => {
+      const t = e.target, s = t.dataset && t.dataset.s; if (!s) return; const id = t.dataset.i, k = t.dataset.k;
+      let v = t.type === "checkbox" ? t.checked : t.type === "number" ? parseFloat(t.value) : t.value; if (t.type === "number" && !isFinite(v)) { refresh(); return; }
+      if (s === "doc") app.setProp("doc", null, k, v); else if (s === "part") app.setProp("part", id, k, v); else if (s === "sketch") app.setProp("sketch", id, k, v);
+      else if (s === "feat") { if (k === "dir") v = +v; app.updateFeature(id, k, v); }
+      else if (s === "pt") app.setPointCoord(id, k, v); else if (s === "len") app.setLineLength(id, v); else if (s === "ang") app.setLineAngle(id, v); else if (s === "rad") app.setRadius(id, v); else if (s === "cons") app.setConsValue(id, v);
+      else if (s === "ent") { const e2 = app.sketch().ent(id); e2[k] = v; app.commit("Entité"); }
     });
-
-    // Ligne par défaut activée
-    const first = container.querySelector('[data-shape="line"]');
-    if (first) first.classList.add("active");
+    const bar = $("#cad-bar"); if (bar) bar.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act, null, b.dataset.v, b); });
+    const nm = $("#doc-name"); if (nm) nm.addEventListener("change", () => app.setProp("doc", null, "name", nm.value));
+    const fi = $("#f-import"); if (fi) fi.addEventListener("change", () => { if (fi.files[0]) app.importFile(fi.files[0]); fi.value = ""; });
   }
-
-  /* ───────────── ARBRE D'HISTORIQUE ───────────── */
-  function bindFeatureTree() {
-    const tree = $("#cad-feature-tree");
-    tree.innerHTML = "";
-  }
-
-  function renderFeatureTree() {
-    if (!app || !app.part) return;
-    const tree = $("#cad-feature-tree");
-    tree.innerHTML = `
-      <div class="ft-header">ARBRE D'HISTORIQUE</div>
-      <div class="ft-list">
-        ${renderPart(app.part)}
-      </div>
-    `;
-
-    tree.querySelectorAll(".ft-item").forEach(el => {
-      const id = el.dataset.id;
-      el.onclick = () => {
-        selectedId = id;
-        selectedType = el.dataset.type;
-        document.querySelectorAll(".ft-item").forEach(e => e.classList.remove("active"));
-        el.classList.add("active");
-        renderProperties();
-        app.selectObject(id, selectedType);
-      };
-    });
-  }
-
-  function renderPart(part) {
-    let html = `<div class="ft-item ${part.isCavity ? "ft-suppressed" : ""}" data-id="${part.id}" data-type="part">
-      <span class="ft-icon">📦</span>
-      <span class="ft-name">${escapeHtml(part.name)}</span>
-      <div class="ft-actions">
-        <button class="ft-btn" data-action="edit-material" title="Matériau">M</button>
-        <button class="ft-btn" data-action="delete-part" title="Supprimer">✕</button>
-      </div>
-    </div>`;
-
-    for (const sketch of part.sketches) {
-      html += `
-        <div class="ft-item ft-child" data-id="${sketch.id}" data-type="sketch">
-          <span class="ft-icon">📐</span>
-          <span class="ft-name">Esquisse ${sketch.id.slice(-4)} (${sketch.entities.length} ent.)</span>
-        </div>
-      `;
+  function act(a, id, v, el) {
+    switch (a) {
+      case "plane-menu": $("#plane-pop").classList.toggle("hidden"); break;
+      case "sketch": app.startSketch(v); break; case "sketchface": app.pickFace(); break;
+      case "feat-extrude": app.addFeature("extrude"); break; case "feat-revolve": app.addFeature("revolve"); break; case "feat-hole": app.addFeature("hole"); break; case "toggle-chain": S.chain = !S.chain; refresh(); break; case "feat-shell": app.addFeature("shell"); break; case "feat-fillet": app.addFeature("fillet"); break; case "feat-chamfer": app.addFeature("chamfer"); break;
+      case "focus-material": app.select("part", app.S.partId); break;
+      case "tool": app.setTool(v); break; case "cons": app.addConstraint(v); break; case "finish-sketch": app.finishSketch(); break;
+      case "undo": app.undo(); break; case "redo": app.redo(); break; case "new": app.newDoc(); break; case "open": openList(); break; case "save": app.save(); break;
+      case "import": $("#f-import").click(); break; case "export-design": app.exportDesignFile(); break; case "export-project": app.exportProject(); break; case "apply": openApply(); break;
+      case "view": app.view3d(v); break; case "frame": app.frameAll(); break;
+      case "add-part": app.addPart(); break; case "del-part": if (confirm("Supprimer cette pièce ?")) app.deletePart(id); break; case "toggle-part": app.toggle("part", id, "hidden"); break;
+      case "edit-sketch": app.editSketch(id); break; case "del-sketch": app.deleteSketch(id); break; case "toggle-sketch": app.toggle("sketch", id, "hide"); break;
+      case "feat-up": app.moveFeature(id, -1); break; case "feat-down": app.moveFeature(id, 1); break; case "feat-supp": { const f = app.part().feature(id); app.updateFeature(id, "suppressed", !f.suppressed); break; } case "feat-del": app.deleteFeature(id); break;
+      case "del-cons": app.deleteCons(id); break; case "reset-color": app.setProp("part", id, "color", ""); break;
     }
-
-    for (const feature of part.features) {
-      const suppressed = feature.suppressed ? "ft-suppressed" : "";
-      let icon = "⚙️";
-      if (feature.type === "extrude") icon = "⬡";
-      if (feature.type === "revolve") icon = "🔄";
-      if (feature.type === "hole") icon = "⭕";
-
-      html += `
-        <div class="ft-item ${suppressed}" data-id="${feature.id}" data-type="feature">
-          <span class="ft-icon">${icon}</span>
-          <span class="ft-name">${feature.type.toUpperCase()}</span>
-          <div class="ft-actions">
-            <button class="ft-btn" data-action="edit-feature" title="Modifier">✎</button>
-            <button class="ft-btn" data-action="suppress" title="${feature.suppressed ? "Réactiver" : "Supprimer"}">${feature.suppressed ? "↻" : "⏹"}</button>
-            <button class="ft-btn" data-action="delete-feature" title="Supprimer">✕</button>
-          </div>
-        </div>
-      `;
-    }
-
-    return html;
   }
-
-  /* ───────────── PROPRIÉTÉS ───────────── */
-  function bindProperties() {
-    const panel = $("#cad-properties");
-    panel.innerHTML = '<div class="prop-header">PROPRIÉTÉS</div><div class="prop-content"></div>';
+  function refresh() {
+    if (!app) return; renderToolbar(); renderTree(); renderProps(); const nm = $("#doc-name"); if (nm && document.activeElement !== nm) nm.value = S.doc.name;
+    const sv = $("#save-state"); if (sv) sv.textContent = S.saved ? "enregistré" : "modifié ●"; const u = $("#b-undo"), r = $("#b-redo"); if (u) u.disabled = S.hist.u.length < 2; if (r) r.disabled = !S.hist.r.length;
+    const ctx = $("#cad-context"); if (ctx) ctx.textContent = S.mode === "sketch" ? "Molette : zoom · clic droit + glisser : tourner · clic milieu : déplacer" : S.pending ? "Échap : annuler" : "Clic : sélectionner · glisser : tourner · molette : zoom · clic droit : tourner · milieu : déplacer";
+    if (S.mode !== "sketch" && !S.pending && !$("#cad-status").dataset.keep) { /* le message courant reste affiché */ }
   }
-
-  function renderProperties() {
-    if (!app) return;
-    const content = $("#cad-properties .prop-content");
-    if (!content) return;
-
-    let target = null;
-    let targetType = null;
-
-    if (selectedId && app.part) {
-      if (selectedType === "feature") {
-        target = app.part.getFeature(selectedId);
-        targetType = "feature";
-      } else if (selectedType === "sketch") {
-        target = app.part.getSketch(selectedId);
-        targetType = "sketch";
-      } else if (selectedType === "part") {
-        target = app.part;
-        targetType = "part";
-      }
-    } else if (app.part) {
-      target = app.part;
-      targetType = "part";
-    }
-
-    if (!target) {
-      content.innerHTML = '<div class="prop-group"><h4>Aucune sélection</h4><div class="muted" style="margin-top:6px">Sélectionnez une pièce, une esquisse ou une feature.</div></div>';
-      return;
-    }
-
-    let html = "";
-
-    if (targetType === "part") {
-      html += `
-        <div class="prop-group">
-          <h4>Pièce</h4>
-          <div class="prop-row">
-            <span class="prop-label">Nom</span>
-            <input type="text" class="prop-input" id="prop-part-name" value="${escapeHtml(target.name)}">
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Matériau</span>
-            <select class="prop-select" id="prop-part-material">
-              <option value="rha" ${target.material === "rha" ? "selected" : ""}>Acier blindé (RHA)</option>
-              <option value="alu" ${target.material === "alu" ? "selected" : ""}>Aluminium</option>
-              <option value="comp" ${target.material === "comp" ? "selected" : ""}>Composite</option>
-              <option value="w" ${target.material === "w" ? "selected" : ""}>Tungstène</option>
-            </select>
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Résolution sim. (mm)</span>
-            <input type="number" class="prop-input" id="prop-part-simres" value="${target.simRes}" step="0.5">
-          </div>
-          <div class="prop-checkbox">
-            <input type="checkbox" id="prop-part-cavity" ${target.isCavity ? "checked" : ""}>
-            <label>Volume creux (canon / soute / réservoir)</label>
-          </div>
-        </div>
-      `;
-    }
-
-    if (targetType === "feature") {
-      html += `
-        <div class="prop-group">
-          <h4>Feature : ${target.type.toUpperCase()}</h4>
-          <div class="prop-checkbox">
-            <input type="checkbox" id="prop-feature-suppressed" ${target.suppressed ? "checked" : ""}>
-            <label>Supprimé</label>
-          </div>
-      `;
-
-      if (target.type === "extrude") {
-        html += `
-          <div class="prop-row">
-            <span class="prop-label">Distance (mm)</span>
-            <input type="number" class="prop-input" id="prop-extrude-distance" value="${target.params.distance}" step="0.1">
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Direction</span>
-            <select class="prop-select" id="prop-extrude-direction">
-              <option value="1" ${target.params.direction === 1 ? "selected" : ""}>+Z (vers le haut)</option>
-              <option value="-1" ${target.params.direction === -1 ? "selected" : ""}>-Z (vers le bas)</option>
-            </select>
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Étrochement (°)</span>
-            <input type="number" class="prop-input" id="prop-extrude-taper" value="${target.params.taperAngle || 0}" step="0.1">
-          </div>
-        `;
-      }
-
-      if (target.type === "revolve") {
-        html += `
-          <div class="prop-row">
-            <span class="prop-label">Angle (°)</span>
-            <input type="number" class="prop-input" id="prop-revolve-angle" value="${target.params.angle}" step="1">
-          </div>
-        `;
-      }
-
-      if (target.type === "hole") {
-        html += `
-          <div class="prop-row">
-            <span class="prop-label">Diamètre (mm)</span>
-            <input type="number" class="prop-input" id="prop-hole-diameter" value="${target.params.diameter}" step="0.1">
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Profondeur (mm)</span>
-            <input type="number" class="prop-input" id="prop-hole-depth" value="${target.params.depth}" step="0.1">
-          </div>
-        `;
-      }
-
-      html += `</div>`;
-    }
-
-    if (targetType === "sketch") {
-      html += `
-        <div class="prop-group">
-          <h4>Esquisse</h4>
-          <div class="prop-row">
-            <span class="prop-label">Plan</span>
-            <span class="prop-input" style="background:transparent;border:none;color:#ff9d2b">${target.plane}</span>
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Entités</span>
-            <span class="prop-input" style="background:transparent;border:none;color:#cfcfcf">${target.entities.length}</span>
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Contraintes</span>
-            <span class="prop-input" style="background:transparent;border:none;color:#cfcfcf">${target.constraints.length}</span>
-          </div>
-          <div class="prop-row">
-            <span class="prop-label">Fermée</span>
-            <span class="prop-input" style="background:transparent;border:none;color:${target.closed ? '#6fdc8c' : '#ff6b6b'}">${target.closed ? "Oui" : "Non"}</span>
-          </div>
-        </div>
-      `;
-    }
-
-    content.innerHTML = html;
-    bindPropertyInputs(target, targetType);
-  }
-
-  function bindPropertyInputs(target, type) {
-    const inputs = document.querySelectorAll(".prop-input, .prop-select");
-    inputs.forEach(input => {
-      const id = input.id;
-      let propPath = null;
-
-      if (type === "part") {
-        if (id === "prop-part-name") propPath = "name";
-        if (id === "prop-part-material") propPath = "material";
-        if (id === "prop-part-simres") propPath = "simRes";
-        if (id === "prop-part-cavity") propPath = "isCavity";
-      }
-      if (type === "feature") {
-        if (id === "prop-feature-suppressed") propPath = "suppressed";
-        if (id === "prop-extrude-distance") propPath = ["params", "distance"];
-        if (id === "prop-extrude-direction") propPath = ["params", "direction"];
-        if (id === "prop-extrude-taper") propPath = ["params", "taperAngle"];
-        if (id === "prop-revolve-angle") propPath = ["params", "angle"];
-        if (id === "prop-hole-diameter") propPath = ["params", "diameter"];
-        if (id === "prop-hole-depth") propPath = ["params", "depth"];
-      }
-
-      if (!propPath) return;
-
-      const setVal = (v) => {
-        if (Array.isArray(propPath)) {
-          let obj = target;
-          for (let i = 0; i < propPath.length - 1; i++) obj = obj[propPath[i]];
-          obj[propPath[propPath.length - 1]] = v;
-        } else {
-          target[propPath] = v;
-        }
-        app.onEdit();
-      };
-
-      if (input.type === "checkbox") {
-        input.checked = target[propPath] === true;
-        input.onchange = () => setVal(input.checked);
-      } else if (input.type === "number" || input.tagName === "SELECT") {
-        input.value = target[propPath] ?? "";
-        input.onchange = () => setVal(input.type === "number" ? parseFloat(input.value) || 0 : input.value);
-      }
-    });
-  }
-
-  /* ───────────── STATUS ───────────── */
-  function setStatus(msg) {
-    const el = $("#cad-status");
-    if (el) el.textContent = msg;
-  }
-
-  /* ───────────── UTILS ───────────── */
-  function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  }
-
-  window.EditorUI = {
-    init,
-    renderFeatureTree,
-    renderProperties,
-    setStatus,
-    setSelected: (id, type) => {
-      selectedId = id;
-      selectedType = type;
-      renderFeatureTree();
-      renderProperties();
-    }
-  };
-})();
+  G.EditorUI = { init, refresh, status, toast, modal, closeModal };
+})(window);
