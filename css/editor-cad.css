@@ -68,3 +68,10 @@ button, input, select { font: inherit; }
   .mbox { min-width: 0 !important; width: 92vw; max-height: 86vh; overflow-y: auto; }
   #toast { bottom: 100px; max-width: 92vw; }
 }
+
+.mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; max-height: 50vh; overflow-y: auto; } .mgrid .cad-btn { text-align: left; white-space: normal; } .ft-hint a { color: #ff9d2b; }
+
+#cad-section { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 30; background: rgba(12,16,24,.92); border: 1px solid rgba(255,157,43,.6); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; max-width: calc(100% - 24px); }
+#cad-section.hidden { display: none; } #cad-section .sec-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } #cad-section input[type=range] { flex: 1; min-width: 160px; } #cad-section .prop-input { width: 86px; }
+#cad-section b { color: #ff9d2b; margin-right: 4px; }
+@media (max-width: 820px) { #cad-section { bottom: 96px; left: 6px; right: 6px; transform: none; max-width: none; } #cad-section .cad-btn { flex: 1 1 auto; } }
