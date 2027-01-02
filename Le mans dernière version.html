@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ligne centrale Le Mans 1:1 → Minecraft — Ancien GeoJSON (propre)</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,Arial,sans-serif;background:#111;color:#eee;margin:0;padding:16px}
+main{max-width:900px;margin:auto}
+h1{font-size:22px;margin:0 0 8px}
+h2{font-size:17px;margin:20px 0 8px}
+.card{background:#1d1d1d;border:1px solid #383838;border-radius:12px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{font-size:13px;color:#bbb}
+input,select,button{width:100%;padding:11px;border-radius:8px;border:1px solid #555;background:#282828;color:#fff;font-size:15px}
+button{cursor:pointer;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.status{white-space:pre-wrap;font-size:13px;color:#ccc}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid #383838;text-align:left}
+th{color:#aaa}
+.ok{color:#8ee28e}.warn{color:#ffd36e}.err{color:#ff8e8e}
+.small{font-size:12px;color:#aaa;line-height:1.45}
+kbd{background:#333;border:1px solid #555;border-radius:4px;padding:2px 5px}
+#list{max-height:560px;overflow:auto}
+.sticky{position:sticky;top:0;background:#1d1d1d}
+
+.table-wrap{display:block}
+#sectorSide{background:#171717;border:1px solid #383838;border-radius:10px;padding:10px;margin-top:14px;position:static;width:100%}
+#sectorSide h3{margin:0 0 8px;font-size:15px}
+.sector{padding:7px 6px;border-bottom:1px solid #333;font-size:12px;line-height:1.25}
+.sector b{display:block;font-size:13px;color:#fff}
+.sector span{color:#aaa}
+.sector.active{background:#292929;border-radius:6px}
+@media(max-width:700px){#sectorSide{font-size:11px}.sector{padding:6px 4px}}
+.elevbox{margin-top:12px;padding:10px;border:1px solid #333;border-radius:8px;background:#111}
+</style>
+</head>
+<body>
+<main>
+<h1>Ligne centrale du Circuit des 24 Heures du Mans — Minecraft 1:1 <small style="font-size:14px;color:#8ee28e">(ancien GeoJSON)</small></h1>
+<div class="card">
+<div class="small">
+Principe : 1 m réel = 1 bloc Minecraft. Le programme utilise la géométrie de la configuration 24 h,
+la rééchantillonne à 1 m, puis transforme chaque point en coordonnées Minecraft. Les pages affichent 150 points à la fois.
+</div>
+</div>
+
+<div class="card">
+<h2>1. Coordonnées Minecraft du point 0</h2>
+<div class="grid">
+<div><label>X du point 0</label><input id="x0" type="number" step="1" value="0"></div>
+<div><label>Z du point 0</label><input id="z0" type="number" step="1" value="0"></div>
+</div>
+<h2>Axes Minecraft</h2>
+<div class="small"><strong>Contrôle du départ :</strong> les premiers mètres doivent avoir <strong>Z qui diminue</strong> et suivre la légère dérive latérale réelle du départ, conformément à l'orientation que tu utilises pour le tracé Minecraft.</div>
+<div class="small">
+Le tracé n'est pas tourné artificiellement. Les variations du monde réel sont conservées :
+<strong>Est réel = +X</strong>, <strong>Ouest réel = -X</strong>,
+<strong>Nord réel = -Z</strong>, <strong>Sud réel = +Z</strong>.
+La hauteur Minecraft est indépendante et n'intervient pas dans le tracé horizontal.
+</div>
+</div>
+
+<div class="card">
+<h2>2. Charger la géométrie</h2>
+<div class="row">
+<button id="load">Charger le tracé</button>
+<button id="prev" disabled>150 précédents</button>
+<button id="next" disabled>150 suivants</button>
+</div>
+<div id="status" class="status">Tracé non chargé.</div>
+</div>
+
+<div class="card">
+<h2>3. Page actuelle</h2>
+<div id="pageInfo" class="small">—</div>
+<div style="margin:10px 0">
+<svg id="preview" viewBox="0 0 600 260" width="100%" height="260" style="background:#101010;border:1px solid #383838;border-radius:10px"></svg>
+<div class="small">Aperçu de la géométrie des points actuellement affichés. Nord est en haut, Est à droite.</div>
+</div>
+<div class="table-wrap">
+  <div id="list"></div>
+  <aside id="sectorSide">
+    <h3>Secteurs / repères</h3>
+    <div id="sectorList">—</div>
+    <div id="elevStatus" class="elevbox">Altitude : non chargée</div>
+  </aside>
+</div>
+</div>
+
+<div class="card">
+<h2>4. Contrôles de précision</h2>
+<div id="checks" class="status">—</div>
+</div>
+
+<div class="card">
+<h2>5. Export</h2>
+<div class="row">
+<button id="csv" disabled>Exporter CSV complet</button>
+<button id="json" disabled>Exporter JSON complet</button>
+<button id="elev" disabled>Charger les altitudes IGN</button>
+<button id="copy" disabled>Copier les 150 lignes</button>
+</div>
+</div>
+
+<div class="card small">
+<b>Convention utilisée :</b><br>
+X = Est/Ouest réel ; Z = Sud/Nord réel. <strong>Est = +X, Ouest = -X, Nord = -Z, Sud = +Z.</strong>
+La hauteur Minecraft <b>Y</b> n'intervient pas dans la ligne centrale.
+</div>
+<div class="card small">
+<b>Utilisation dans Minecraft :</b><br>
+1. Place ton point 0 exactement sur la ligne centrale au départ/arrivée.<br>
+2. Entre ses coordonnées X/Z dans cet outil.<br>
+3. Construis les 150 points affichés.<br>
+4. Appuie sur « 150 suivants ».<br>
+5. Recommence jusqu'à la fin.<br><br>
+<b>Important :</b> les coordonnées sont arrondies au bloc entier. Le programme conserve aussi les coordonnées décimales dans le JSON pour contrôle. Une reproduction numérique ne peut pas être déclarée « infaillible » au centimètre près : la précision finale dépend de la géométrie source et de sa correspondance avec le tracé réel. La longueur officielle actuelle du circuit est 13,626 km.<br><br>
+<b>Source utilisée :</b> Ancien GeoJSON track-atlas (commit 248ed800, 1201 points). Cette version est nettement plus propre que la version actuelle (2443 points) qui contenait des artefacts de digitalisation (mini-chicanes). Longueur géométrique ≈ 13 613 m.
+</div>
+</main>
+
+<script>
+// Ancien GeoJSON (commit 248ed800) — version plus propre, moins d'artefacts de digitalisation
+const GEO_URL = "le_mans_GEOjson.json";
+
+let raw=[];
+let points=[];
+const PAGE_SIZE=150;
+let page=0;
+let loaded=false;
+let elevationsLoaded=false;
+let elevationBusy=false;
+let hunaudieresMin=null;
+
+const $=id=>document.getElementById(id);
+function setStatus(t,c=""){ $("status").textContent=t; $("status").className="status "+c; }
+
+function hav(a,b){
+  const R=6371000, p=Math.PI/180;
+  const dlat=(b[1]-a[1])*p, dlon=(b[0]-a[0])*p;
+  const lat1=a[1]*p,lat2=b[1]*p;
+  const s=Math.sin(dlat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+
+function cumulative(coords){
+  let out=[0], total=0;
+  for(let i=1;i<coords.length;i++){
+    total+=hav(coords[i-1],coords[i]);
+    out.push(total);
+  }
+  return out;
+}
+
+function interp(a,b,t){
+  return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+}
+
+function resample(coords, step=1){
+  const cum=cumulative(coords), total=cum[cum.length-1];
+  const n=Math.round(total);
+  const out=[];
+  let j=1;
+  for(let k=0;k<=n;k++){
+    const d=Math.min(k,total);
+    while(j<cum.length-1 && cum[j]<d) j++;
+    const d0=cum[j-1],d1=cum[j];
+    const t=(d1===d0)?0:(d-d0)/(d1-d0);
+    out.push({meter:k,geo:interp(coords[j-1],coords[j],t)});
+  }
+  return {out,total,n};
+}
+
+function minecraftTransform(g, origin){
+  const lat0=raw[0][1], lon0=raw[0][0];
+
+  // Conversion locale en mètres.
+  // Longitude croissante = Est = Minecraft X croissant.
+  // Latitude croissante = Nord = Minecraft Z décroissant.
+  const R=6378137;
+  const rad=Math.PI/180;
+
+  const east =
+    (g[0]-lon0) * rad * R * Math.cos(lat0*rad);
+
+  const north =
+    (g[1]-lat0) * rad * R;
+
+  // Convention Minecraft :
+  // Est = X+, Ouest = X-
+  // Nord = Z-, Sud = Z+
+  // east/north are real-world displacements in metres.
+  const X = origin.x + east;
+  const Z = origin.z - north;
+
+  return {
+    xf:X,
+    zf:Z,
+    x:Math.round(X),
+    z:Math.round(Z)
+  };
+}
+
+
+const SECTORS = [
+  [0,250,"Ligne droite des stands / départ"],
+  [250,430,"Freinage + chicane Dunlop"],
+  [430,650,"Courbe Dunlop"],
+  [650,900,"Descente de la Chapelle"],
+  [900,1200,"Esses de la Forêt"],
+  [1200,1550,"Approche + virage du Tertre Rouge"],
+  [1550,3050,"Hunaudières — 1er tronçon"],
+  [3050,3300,"1re chicane des Hunaudières / Daytona"],
+  [3300,4750,"Hunaudières — 2e tronçon"],
+  [4750,5000,"2e chicane des Hunaudières / Michelin"],
+  [5000,7100,"Hunaudières — 3e tronçon"],
+  [7100,7350,"Freinage du virage de Mulsanne"],
+  [7350,7650,"Virage de Mulsanne"],
+  [7650,8250,"Sortie de Mulsanne / Courbe du Golf"],
+  [8250,8750,"Approche d'Indianapolis"],
+  [8750,9050,"Indianapolis I"],
+  [9050,9400,"Indianapolis II / S d'Indianapolis"],
+  [9400,9750,"Virage d'Arnage"],
+  [9750,10100,"Sortie d'Arnage / liaison"],
+  [10100,10500,"Entrée des virages Porsche"],
+  [10500,10900,"Virages Porsche — 1re partie"],
+  [10900,11350,"Virages Porsche — 2e partie"],
+  [11350,11750,"Virage du Karting / Esses du Karting"],
+  [11750,12050,"Corvette / Maison Blanche"],
+  [12050,12300,"Virage du Pont / approche Ford"],
+  [12300,12650,"1re chicane Ford"],
+  [12650,12950,"2e chicane Ford"],
+  [12950,13250,"Raccordement"],
+  [13250,13626,"Ligne droite des stands / arrivée"]
+];
+
+function renderSectors(){
+  const box=$("sectorList");
+  if(!box || !loaded) return;
+  const start=page*PAGE_SIZE;
+  const end=Math.min(start+PAGE_SIZE-1,points.length-1);
+  box.innerHTML=SECTORS.map((s,i)=>{
+    const active=end>=s[0] && start<=s[1];
+    return `<div class="sector ${active?'active':''}">
+      <b>${i+1}. ${s[2]}</b>
+      <span>${s[0]}–${s[1]} m</span>
+    </div>`;
+  }).join("");
+}
+
+function build(){
+  const coords=raw;
+  const rs=resample(coords);
+  points=rs.out.map(p=>{
+    const m=minecraftTransform(p.geo,{x:Number($("x0").value)||0,z:Number($("z0").value)||0});
+    return {...p,...m,altitude:null,y:null,y_decimal:null};
+  });
+  loaded=true; page=0;
+  $("next").disabled=false;$("prev").disabled=false;
+  $("csv").disabled=false;$("json").disabled=false;$("copy").disabled=false;$("elev").disabled=false;
+  elevationsLoaded=false; hunaudieresMin=null;
+  $("elevStatus").textContent="Altitude : non chargée";
+  setStatus("Tracé chargé.\n"+points.length+" points de 1 m générés.\nLongueur géométrique source : "+rs.total.toFixed(2)+" m","ok");
+  render();
+}
+
+function render(){
+  if(!loaded)return;
+  const start=page*PAGE_SIZE,end=Math.min(start+PAGE_SIZE,points.length);
+  $("pageInfo").textContent=`Points ${start} à ${end-1} — mètres ${start} à ${end-1} — page ${page+1}/${Math.ceil(points.length/PAGE_SIZE)}`;
+  let h="<table><thead class='sticky'><tr><th>#</th><th>Distance</th><th>X Minecraft</th><th>Y Minecraft</th><th>Z Minecraft</th><th>Altitude réelle</th></tr></thead><tbody>";
+  for(let i=start;i<end;i++){
+    const p=points[i];
+    h+=`<tr><td>${i}</td><td>${p.meter} m</td><td>${p.x}</td><td>${p.y===null?"—":p.y}</td><td>${p.z}</td><td>${p.altitude===null?"—":p.altitude.toFixed(2)+" m"}</td></tr>`;
+  }
+  h+="</tbody></table>";
+  $("list").innerHTML=h;
+  renderSectors();
+  renderPreview();
+  $("prev").disabled=page===0;
+  $("next").disabled=end>=points.length;
+  checks();
+}
+
+function renderPreview(){
+  const svg=$("preview");
+  if(!svg || !loaded) return;
+
+  const start=page*PAGE_SIZE;
+  const end=Math.min(start+PAGE_SIZE,points.length);
+  const a=points.slice(start,end);
+  if(!a.length){svg.innerHTML="";return;}
+
+  const xs=a.map(p=>p.xf);
+  const zs=a.map(p=>p.zf);
+  const minx=Math.min(...xs), maxx=Math.max(...xs);
+  const minz=Math.min(...zs), maxz=Math.max(...zs);
+
+  const pad=32, w=600, h=260;
+  const dx=Math.max(maxx-minx,1), dz=Math.max(maxz-minz,1);
+  const scale=Math.min((w-2*pad)/dx,(h-2*pad)/dz);
+  const ox=(w-(maxx-minx)*scale)/2;
+  const oy=(h-(maxz-minz)*scale)/2;
+
+  // Minecraft screen convention:
+  // +X is right/east.
+  // +Z is down/south.
+  // Therefore screenY grows with Z.
+  const pts=a.map(p=>{
+    const sx=ox+(p.xf-minx)*scale;
+    const sy=oy+(p.zf-minz)*scale;
+    return `${sx.toFixed(2)},${sy.toFixed(2)}`;
+  }).join(" ");
+
+  const first=a[0], last=a[a.length-1];
+  const fx=ox+(first.xf-minx)*scale, fy=oy+(first.zf-minz)*scale;
+  const lx=ox+(last.xf-minx)*scale, ly=oy+(last.zf-minz)*scale;
+
+  svg.innerHTML=`
+    <polyline points="${pts}" fill="none" stroke="white" stroke-width="2"/>
+    <circle cx="${fx}" cy="${fy}" r="4" fill="#5cff8d"/>
+    <circle cx="${lx}" cy="${ly}" r="4" fill="#ffcf5c"/>
+
+    <text x="16" y="18" fill="#aaa" font-size="12">N</text>
+    <line x1="20" y1="42" x2="20" y2="22" stroke="#aaa" stroke-width="2"/>
+    <polygon points="20,18 15,27 25,27" fill="#aaa"/>
+
+    <text x="570" y="252" fill="#aaa" font-size="12">E</text>
+    <line x1="540" y1="238" x2="578" y2="238" stroke="#aaa" stroke-width="2"/>
+    <polygon points="582,238 573,233 573,243" fill="#aaa"/>
+
+    <text x="535" y="255" fill="#777" font-size="10">+X</text>
+    <text x="24" y="252" fill="#777" font-size="10">+Z ↓</text>
+  `;
+}
+
+function checks(){
+  if(!loaded)return;
+  const last=points[points.length-1];
+  const dist=points.length-1;
+  const target=13626;
+  const err=dist-target;
+  let extra = `\nAltitude IGN : ${elevationsLoaded ? `chargée — minimum Hunaudières ${hunaudieresMin.toFixed(2)} m → Y=173` : "non chargée"}`;
+  $("checks").innerHTML=
+    `<span class="${Math.abs(err)<=1?'ok':'warn'}">Longueur échantillonnée : ${dist} m</span>\n`+
+    `Référence officielle actuelle : ${target} m\n`+
+    `Écart d'échantillonnage : ${err} m\n`+
+    `Dernier point géométrique : X=${last.xf.toFixed(3)}, Z=${last.zf.toFixed(3)}` + extra + `\n`+
+    `Source : ancien GeoJSON track-atlas (commit 248ed800) — version propre.\n`+
+    `Attention : l'arrondi de chaque point en blocs peut faire que deux mètres consécutifs tombent sur le même bloc. La ligne centrale géométrique reste disponible dans l'export JSON.`;
+}
+
+
+const HUNA_START=1550, HUNA_END=7100;
+const SUPERFLAT_Y=173;
+
+async function fetchElevationsBatch(batch){
+  const lon=batch.map(p=>p.geo[0]).join("|");
+  const lat=batch.map(p=>p.geo[1]).join("|");
+  const target="https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json";
+  const body={lon,lat,resource:"ign_rge_alti_wld",delimiter:"|",indent:"false",measures:"false",zonly:"true"};
+
+  // L'API IGN accepte jusqu'à 5 000 couples lon/lat. On privilégie POST :
+  // cela évite les URL énormes qui peuvent provoquer un "Failed to fetch" dans Acode.
+  const attempts=[
+    {name:"IGN POST",method:"POST",url:target},
+    {name:"IGN GET",method:"GET",url:target+"?lon="+encodeURIComponent(lon)+"&lat="+encodeURIComponent(lat)+"&resource=ign_rge_alti_wld&delimiter=%7C&indent=false&measures=false&zonly=true"}
+  ];
+  let lastError=null;
+  for(const attempt of attempts){
+    for(let retry=0;retry<3;retry++){
+      try{
+        const options={method:attempt.method,cache:"no-store",headers:{"Accept":"application/json"}};
+        if(attempt.method==="POST"){
+          options.headers["Content-Type"]="application/json";
+          options.body=JSON.stringify(body);
+        }
+        const r=await fetch(attempt.url,options);
+        if(!r.ok) throw new Error(attempt.name+" HTTP "+r.status);
+        const j=await r.json();
+        if(!Array.isArray(j.elevations) || j.elevations.length!==batch.length)
+          throw new Error(attempt.name+" : réponse incomplète ("+(j.elevations?.length??0)+"/"+batch.length+")");
+        return j.elevations.map(v=>{
+          if(typeof v==='number') return v;
+          if(v && Number.isFinite(Number(v.z))) return Number(v.z);
+          return NaN;
+        });
+      }catch(e){
+        lastError=e;
+        await new Promise(r=>setTimeout(r,800*(retry+1)));
+      }
+    }
+  }
+  throw new Error("Impossible de récupérer les altitudes IGN. Dernière erreur : "+(lastError?.message||"inconnue"));
+}
+
+async function loadElevations(){
+  if(!loaded || elevationBusy) return;
+  elevationBusy=true; $("elev").disabled=true;
+  try{
+    // L'API IGN accepte jusqu'à 5 000 couples lon/lat. 1 000 réduit fortement
+    // le nombre de requêtes tout en gardant des URLs raisonnables pour Acode.
+    const BATCH=5000;
+    let done=0;
+    for(let start=0;start<points.length;start+=BATCH){
+      const batch=points.slice(start,start+BATCH);
+      $("elevStatus").textContent=`Altitude IGN : récupération ${start}–${start+batch.length-1} / ${points.length}…`;
+      const vals=await fetchElevationsBatch(batch);
+      vals.forEach((v,k)=>{
+        const z=typeof v==='number'?v:Number(v);
+        points[start+k].altitude=(Number.isFinite(z)&&z>-99998)?z:null;
+      });
+      done+=batch.length;
+      await new Promise(r=>setTimeout(r,300));
+    }
+
+    const h=points.slice(HUNA_START,Math.min(HUNA_END+1,points.length))
+      .filter(p=>Number.isFinite(p.altitude));
+    if(!h.length) throw new Error("Aucune altitude valide sur la zone Hunaudières.");
+    hunaudieresMin=Math.min(...h.map(p=>p.altitude));
+
+    // Calage demandé : le point le plus bas de la zone Hunaudières est Y=173.
+    points.forEach(p=>{
+      p.y = Number.isFinite(p.altitude) ? Math.round(SUPERFLAT_Y + (p.altitude-hunaudieresMin)) : null;
+      p.y_decimal = Number.isFinite(p.altitude) ? SUPERFLAT_Y + (p.altitude-hunaudieresMin) : null;
+    });
+    elevationsLoaded=true;
+    $("elevStatus").innerHTML=`Altitude IGN chargée.<br>`+
+      `Minimum Hunaudières : <b>${hunaudieresMin.toFixed(2)} m</b> → <b>Y=173</b>.<br>`+
+      `Profil calculé sur ${points.length} points. Ressource : RGE ALTI IGN.`;
+    render();
+  }catch(e){
+    $("elevStatus").textContent="Échec du calcul altimétrique : "+e.message;
+    setStatus("Impossible de récupérer les altitudes IGN.\n"+e.message,"err");
+  }finally{
+    elevationBusy=false; $("elev").disabled=false;
+  }
+}
+
+$("load").onclick=async()=>{
+  try{
+    setStatus("Téléchargement de la géométrie…");
+    const r=await fetch(GEO_URL,{cache:"no-store"});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const j=await r.json();
+    const feature=j.features.find(f=>f.geometry?.type==="LineString");
+    if(!feature)throw new Error("Aucune LineString trouvée.");
+    raw=feature.geometry.coordinates;
+    build();
+  }catch(e){
+    setStatus("Impossible de charger automatiquement la géométrie.\n"+e.message+
+      "\n\nSi Acode bloque le téléchargement distant, ouvre le fichier GeoJSON depuis le lien fourni dans la documentation ou télécharge-le puis remplace GEO_URL par le chemin local.","err");
+  }
+};
+
+$("elev").onclick=loadElevations;
+$("next").onclick=()=>{if(page<Math.ceil(points.length/PAGE_SIZE)-1){page++;render()}};
+$("prev").onclick=()=>{if(page>0){page--;render()}};
+
+function download(name,text,type){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type}));
+  a.download=name;a.click();URL.revokeObjectURL(a.href);
+}
+
+$("csv").onclick=()=>{
+  let s="index,distance_m,x_minecraft,y_minecraft,z_minecraft,y_decimal,altitude_m,x_decimal,z_decimal,longitude,latitude\n";
+  points.forEach((p,i)=>{
+    const y = p.y === null ? "" : p.y;
+    const yd = p.y_decimal === null ? "" : p.y_decimal;
+    const alt = p.altitude === null ? "" : p.altitude.toFixed(3);
+    s += `${i},${p.meter},${p.x},${y},${p.z},${yd},${alt},${p.xf},${p.zf},${p.geo[0]},${p.geo[1]}\n`;
+  });
+  download("le-mans-ligne-centrale-1-1.csv",s,"text/csv");
+};
+
+$("json").onclick=()=>{
+  const data = {
+    scale: "1 bloc = 1 m",
+    origin: {
+      x: Number($("x0").value) || 0,
+      z: Number($("z0").value) || 0
+    },
+    convention: {
+      east: "+X",
+      west: "-X",
+      north: "-Z",
+      south: "+Z"
+    },
+    superflat_surface_y: SUPERFLAT_Y,
+    hunaudieres_min_altitude_m: hunaudieresMin,
+    altitude_reference: "minimum Hunaudières = Y 173",
+    length_sampled_m: points.length - 1,
+    official_length_m: 13626,
+    points: points.map((p,i)=>({
+      index: i,
+      distance_m: p.meter,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      y_decimal: p.y_decimal,
+      altitude_m: p.altitude,
+      x_decimal: p.xf,
+      z_decimal: p.zf,
+      longitude: p.geo[0],
+      latitude: p.geo[1]
+    }))
+  };
+  download("le-mans-ligne-centrale-1-1.json", JSON.stringify(data, null, 2), "application/json");
+};
+
+$("copy").onclick=async()=>{
+  const start=page*PAGE_SIZE,end=Math.min(start+PAGE_SIZE,points.length);
+  const text=points.slice(start,end).map(p=>`${p.meter} m : X ${p.x} | Z ${p.z}`).join("\n");
+  await navigator.clipboard.writeText(text);
+  $("copy").textContent="Copié";
+  setTimeout(()=>$("copy").textContent="Copier les 150 lignes",1200);
+};
+</script>
+</body>
+</html>
