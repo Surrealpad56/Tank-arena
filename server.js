@@ -34,7 +34,7 @@ function securityHeaders(res) {
    Identité : « cid » = identifiant secret du navigateur ; « mid » = identifiant public d'un membre du salon.
    Phases : lobby (préparation) → playing (les clients ouvrent arena.html et envoient « enter »). */
 const ROOM_LIMIT = 24, OFFLINE_GRACE = 90000;
-const GAME_TYPES = new Set(["s", "shot", "dead", "resp", "bots", "chat", "ev", "hr", "f", "if", "ih", "ik", "ib", "hl"]);   // seuls ces types sont relayés en jeu
+const GAME_TYPES = new Set(["s", "shot", "dead", "resp", "bots", "chat", "ev", "hr", "tr", "f", "if", "ih", "ik", "ib", "hl"]);   // seuls ces types sont relayés en jeu
 const rooms = new Map(), presence = new Map();
 let roomSeq = 0, pidSeq = 0, midSeq = 0;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
@@ -293,6 +293,49 @@ async function friendsPayload(u) {
   return { friends: out, incoming: await nm(u.inReq), outgoing: await nm(u.outReq) };
 }
 
+
+/* ───── Chars publiés (catalogue commun à tous les joueurs) ─────
+   GET  /api/designs[?since=t]  public : { t, designs:{id:design}, active:{véhicule:id} }  (ou { same:true } si rien de neuf)
+   PUT  /api/designs            propriétaire : { design, active:["Tiger_I", …] }  → publie / met à jour un char
+   DELETE /api/designs          propriétaire : { id }                              → retire un char du catalogue
+   Le propriétaire s'identifie avec la variable d'environnement ADMIN_KEY (en-tête x-admin-key). Sans elle, la publication est désactivée.
+   Stockage : clé « ta:pub » dans la même base que les comptes (Supabase, etc.). */
+const ADMIN_KEY = process.env.ADMIN_KEY || "", PUB_KEY = "ta:pub", PUB_TOTAL_MAX = 6000000, PUB_ONE_MAX = 1500000, SAFE_DID = /^[A-Za-z0-9_-]{1,40}$/, SAFE_VEH = /^[A-Za-z0-9_.-]{1,60}$/;
+const sha = s => crypto.createHash("sha256").update(String(s)).digest();
+const isAdmin = req => ADMIN_KEY.length >= 8 && crypto.timingSafeEqual(sha(req.headers["x-admin-key"] || ""), sha(ADMIN_KEY));
+async function pubLoad() { const v = await DB.get(PUB_KEY, true); try { const o = JSON.parse(v); if (o && typeof o === "object" && o.designs) return { t: o.t || 0, designs: o.designs, active: o.active || {} }; } catch (e) { } return { t: 0, designs: {}, active: {} }; }
+function okDesign(d) {
+  if (!d || typeof d !== "object" || !SAFE_DID.test(String(d.id || "")) || !Array.isArray(d.parts) || d.parts.length < 1 || d.parts.length > 80) return "Char invalide.";
+  for (const p of d.parts) { if (!p || typeof p !== "object" || typeof p.type !== "string") return "Pièce invalide."; if (p.type === "poly") { const P = p.params; if (!P || !Array.isArray(P.V) || !Array.isArray(P.F) || P.V.length > 20000 || P.F.length > 20000) return "Maillage invalide ou trop gros."; } }
+  return "";
+}
+function apiDesigns(req, res, url) {
+  if (url !== "/api/designs") return false;
+  if (req.method === "OPTIONS") { corsHeaders(res, req); securityHeaders(res); const h = { "Access-Control-Allow-Headers": "Content-Type, x-admin-key", "Access-Control-Allow-Methods": "GET, PUT, DELETE, OPTIONS", "Access-Control-Max-Age": "600" }; if (res.getHeader("Access-Control-Allow-Origin")) h["Access-Control-Allow-Origin"] = res.getHeader("Access-Control-Allow-Origin"), h["Vary"] = "Origin"; res.writeHead(204, h); res.end(); return true; }
+  (async () => {
+    const M = req.method, q = new URLSearchParams((req.url.split("?")[1]) || "");
+    if (M === "GET") { const P = await pubLoad(); if (Number(q.get("since")) === P.t && P.t) return json(res, req, 200, { same: true, t: P.t }); return json(res, req, 200, P); }
+    if (M !== "PUT" && M !== "DELETE") return json(res, req, 405, { error: "Méthode refusée." });
+    if (!ADMIN_KEY) return json(res, req, 503, { error: "Publication désactivée : définissez ADMIN_KEY sur le serveur." });
+    if (limited("pubadm:" + ipOf(req), 30, 600000)) return json(res, req, 429, { error: "Trop de tentatives." });
+    if (!isAdmin(req)) return json(res, req, 403, { error: "Clé propriétaire incorrecte." });
+    const b = await readBody(req, PUB_ONE_MAX);
+    const out = await serial(async () => {
+      const P = await pubLoad();
+      if (M === "PUT") {
+        const bad = okDesign(b.design); if (bad) return { code: 400, error: bad };
+        const d = b.design; d.updated = Date.now(); d.name = String(d.name || "Char").slice(0, 60); P.designs[d.id] = d;
+        for (const k of Object.keys(P.active)) if (P.active[k] === d.id) delete P.active[k];
+        for (const k of (Array.isArray(b.active) ? b.active : []).slice(0, 20)) if (SAFE_VEH.test(String(k))) P.active[k] = d.id;
+      } else { const id = String(b.id || ""); if (!SAFE_DID.test(id)) return { code: 400, error: "Identifiant invalide." }; delete P.designs[id]; for (const k of Object.keys(P.active)) if (P.active[k] === id) delete P.active[k]; }
+      P.t = Date.now(); const txt = JSON.stringify(P); if (txt.length > PUB_TOTAL_MAX) return { code: 413, error: "Catalogue trop volumineux : retirez d'anciens chars." };
+      await DB.set(PUB_KEY, txt, 0, true); return { ok: true, t: P.t, count: Object.keys(P.designs).length, active: P.active };
+    });
+    if (out.code) return json(res, req, out.code, { error: out.error });
+    return json(res, req, 200, out);
+  })().catch(e => { if (e.code === 413) return json(res, req, 413, { error: "Char trop volumineux." }); if (e.code === 400) return json(res, req, 400, { error: "Requête invalide." }); console.error("[chars]", e.message); json(res, req, e.db ? 503 : 500, { error: "Erreur du serveur." }); });
+  return true;
+}
 const ACC_ROUTES = new Set(["/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/password", "/api/auth/delete", "/api/me", "/api/save", "/api/friends", "/api/friends/add", "/api/friends/respond", "/api/friends/remove"]);
 function apiAccounts(req, res, url) {
   if (!ACC_ROUTES.has(url)) return false;
@@ -504,6 +547,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
     return res.end(JSON.stringify(lobbyInfo()));
   }
+  if (apiDesigns(req, res, url)) return;
   if (apiAccounts(req, res, url)) return;
   if (url === "/api/tunnel") {
     const local = isLocalReq(req);
