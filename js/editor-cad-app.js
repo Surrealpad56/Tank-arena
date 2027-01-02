@@ -6,7 +6,7 @@
 (function (G) {
   "use strict";
   const CAD = G.TankCAD, GEO = CAD.GEO, UI = G.EditorUI, RAD = Math.PI / 180;
-  const S = { doc: null, partId: null, sel: { kind: "doc", id: null }, mode: "model", sketchId: null, tool: "select", snap: 50, polySides: 6, tmp: null, skSel: [], hover: null, pending: null, chain: true, hist: new CAD.History(), dirty: false, saved: true, drag: null, needsDraw: true, sides: 6 };
+  const S = { doc: null, partId: null, sel: { kind: "doc", id: null }, mode: "model", sketchId: null, tool: "select", snap: 50, polySides: 6, tmp: null, skSel: [], hover: null, pending: null, chain: true, showMods: true, showPivots: true, showRun: true, sec: { on: false, axis: "z", pos: 0, flip: false }, pv: { yaw: 0, elev: 0 }, hist: new CAD.History(), dirty: false, saved: true, drag: null, needsDraw: true, sides: 6 };
   let view = null;
   const part = () => S.doc.part(S.partId), sketch = () => (S.mode === "sketch" ? part().sketch(S.sketchId) : null);
   const need = () => { S.needsDraw = true; };
@@ -26,14 +26,50 @@
 
   /* ───────────── Synchronisation de la scène ───────────── */
   const mirrorPolys = ps => ps.map(p => ({ v: p.v.map(a => [a[0], a[1], -a[2]]).reverse(), n: [p.n[0], p.n[1], -p.n[2]], w: p.w, tag: p.tag }));
+  /* Aperçu de rotation : tourne les pièces Tourelle (lacet autour de l'axe de tourelle) et Canon (élévation autour du tourillon, puis lacet). */
+  function pivotFn(grp) {
+    if (grp === "hull" || (!S.pv.yaw && !S.pv.elev)) return null; const tp = S.doc.props.tp, gp = S.doc.props.gp, X = tp[0] * 1000, gx = X + gp[0] * 1000, gy = (tp[1] + gp[1]) * 1000,
+      cy = Math.cos(S.pv.yaw * Math.PI / 180), sy = Math.sin(S.pv.yaw * Math.PI / 180), ce = Math.cos(S.pv.elev * Math.PI / 180), se = Math.sin(S.pv.elev * Math.PI / 180), gun = grp === "gun";
+    return (x, y, z, isPt) => { if (gun) { const dx = x - (isPt ? gx : 0), dy = y - (isPt ? gy : 0); x = dx * ce - dy * se + (isPt ? gx : 0); y = dx * se + dy * ce + (isPt ? gy : 0); } const dx = x - (isPt ? X : 0); return [dx * cy + z * sy + (isPt ? X : 0), y, -dx * sy + z * cy]; };
+  }
+  function xformMesh(m, fn) {
+    const pos = new Float32Array(m.pos.length), nor = new Float32Array(m.nor.length), lines = new Float32Array(m.lines.length);
+    for (let i = 0; i < pos.length; i += 3) { const r = fn(m.pos[i], m.pos[i + 1], m.pos[i + 2], true); pos[i] = r[0]; pos[i + 1] = r[1]; pos[i + 2] = r[2]; const q = fn(m.nor[i], m.nor[i + 1], m.nor[i + 2], false); nor[i] = q[0]; nor[i + 1] = q[1]; nor[i + 2] = q[2]; }
+    for (let i = 0; i < lines.length; i += 3) { const r = fn(m.lines[i], m.lines[i + 1], m.lines[i + 2], true); lines[i] = r[0]; lines[i + 1] = r[1]; lines[i + 2] = r[2]; }
+    return { pos, nor, lines, tris: m.tris };
+  }
+  /* ───────────── Vue en coupe ───────────── */
+  const SEC_AX = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  function secNormal() { const n = SEC_AX[S.sec.axis].slice(); return S.sec.flip ? n.map(v => -v) : n; }
+  function applySection() { const s = S.sec, n = secNormal(); view.cut = s.on ? [n[0], n[1], n[2], s.flip ? -s.pos : s.pos] : null; need(); }
+  function secRange() { const b = docBounds() || [-3000, 0, -1500, 3000, 2000, 1500], i = { x: 0, y: 1, z: 2 }[S.sec.axis]; return [Math.floor(b[i] - 50), Math.ceil(b[i + 3] + 50)]; }
+  function setSection(o, quiet) {
+    const s = S.sec, was = s.on; Object.assign(s, o);
+    if (o.on && !was) { const r = secRange(); s.pos = Math.round((r[0] + r[1]) / 2 / 10) * 10; if (s.axis === "y") s.pos = Math.round(r[1] * 0.6); S.sec.pos = s.pos; view.normalTo(secNormal()); }
+    if (o.axis && was) { const r = secRange(); s.pos = Math.round((r[0] + r[1]) / 20) * 10; view.normalTo(secNormal()); }
+    if (o.flip !== undefined && was) view.normalTo(secNormal());
+    applySection(); if (!quiet) refresh();
+  }
   function syncScene() {
     const ids = new Set(), sk = S.mode === "sketch";
     for (const p of S.doc.parts) {
       const ev = p.evaluate(); if (!ev.polys.length) continue;
       if (!p._mesh || p._meshKey !== p._key) { p._mesh = GEO.toMesh(ev.polys); p._meshKey = p._key; p._mmesh = null; }
       const isSel = p.id === S.partId, col = p.color || CAD.MAT_COLOR[p.material] || "#888", alpha = p.isCavity ? 0.38 : (sk && !isSel ? 0.3 : 1), edge = isSel && S.sel.kind !== "doc" ? [1, 0.62, 0.17] : [0.07, 0.08, 0.1];
-      view.setItem(p.id, p._mesh, { color: col, alpha, edge, key: p._key + "|" + col, visible: !p.hidden }); ids.add(p.id);
-      if (p.mirror) { if (!p._mmesh) p._mmesh = GEO.toMesh(mirrorPolys(ev.polys)); view.setItem(p.id + "~m", p._mmesh, { color: col, alpha: alpha * (sk ? 1 : 1), edge, key: p._key + "|m|" + col, visible: !p.hidden }); ids.add(p.id + "~m"); }
+      const pf = pivotFn(p.grp), pk = pf ? "|pv" + S.pv.yaw + "," + S.pv.elev + "," + S.doc.props.tp + "," + S.doc.props.gp : ""; let mesh = p._mesh;
+      if (pf) { if (p._pvK !== p._key + pk) { p._pvM = xformMesh(p._mesh, pf); p._pvK = p._key + pk; } mesh = p._pvM; }
+      view.setItem(p.id, mesh, { color: col, alpha, edge, key: p._key + "|" + col + pk, visible: !p.hidden }); ids.add(p.id);
+      if (p.mirror) { if (!p._mmesh) p._mmesh = GEO.toMesh(mirrorPolys(ev.polys)); if (pf) { if (p._pvK2 !== p._key + pk) { p._pvM2 = xformMesh(p._mmesh, pf); p._pvK2 = p._key + pk; } } view.setItem(p.id + "~m", pf ? p._pvM2 : p._mmesh, { color: col, alpha: alpha * (sk ? 1 : 1), edge, key: p._key + "|m|" + col + pk, visible: !p.hidden }); ids.add(p.id + "~m"); }
+    }
+    if (S.showMods) for (const m of S.doc.mods) {
+      const id = "mod:" + m.id, pr = CAD.MODULES[m.pre] || { c: "#ffffff" }, isSel = S.sel.kind === "module" && S.sel.id === m.id, key = m.c.join() + "|" + m.h.join();
+      if (m._k !== key) { m._mesh = GEO.toMesh(GEO.box(m.c, m.h[0], m.h[1], m.h[2], "m"), 20); m._k = key; }
+      view.setItem(id, m._mesh, { color: pr.c, alpha: isSel ? 0.7 : 0.4, edge: isSel ? [1, 1, 1] : [0.05, 0.05, 0.06], key: key + "|" + pr.c, visible: true }); ids.add(id);
+      const it = view.items.get(id); if (it) { it.alpha = isSel ? 0.7 : 0.4; it.edge = isSel ? [1, 1, 1] : [0.05, 0.05, 0.06]; }
+    }
+    if (S.showRun && S.doc.run) {
+      const rg = S.doc.runPolys(), rk = S.doc._runKey; if (rg) { if (S.doc._runMeshK !== rk) { S.doc._rt = GEO.toMesh(rg.track, 20); S.doc._rw = GEO.toMesh(rg.wheels, 20); S.doc._runMeshK = rk; }
+        view.setItem("run:track", S.doc._rt, { color: "#3a3a36", alpha: 1, edge: [0.02, 0.02, 0.02], key: rk + "|t", visible: true }); view.setItem("run:wheels", S.doc._rw, { color: "#6b6a60", alpha: 1, edge: [0.05, 0.05, 0.05], key: rk + "|w", visible: true }); ids.add("run:track"); ids.add("run:wheels"); }
     }
     view.prune(ids);
     // met à jour couleur/alpha sans reconstruire (setItem renvoie tôt si la clé est inchangée)
@@ -44,6 +80,13 @@
   function loop() { requestAnimationFrame(loop); if (!S.needsDraw) return; S.needsDraw = false; syncScene(); view.draw(drawExtras); drawOverlay(); }
   function drawExtras(v) {
     const sk = sketch(); if (sk) { const fr = CAD.planeFrame(sk.plane); v.planeQuad(fr, 6000); }
+    if (S.sec.on) { const n = secNormal(), h = SEC_AX[S.sec.axis], o = h.map(c => c * S.sec.pos), ux = S.sec.axis === "x" ? [0, 0, 1] : [1, 0, 0], uy = [n[1] * ux[2] - n[2] * ux[1], n[2] * ux[0] - n[0] * ux[2], n[0] * ux[1] - n[1] * ux[0]]; v.planeQuad({ o, x: ux, y: uy, n }, 5000); }
+    if (S.showPivots && S.mode === "model") {
+      const tp = S.doc.props.tp, gp = S.doc.props.gp, X = tp[0] * 1000, Y = tp[1] * 1000, GX = X + gp[0] * 1000, GY = Y + gp[1] * 1000, R = 550, c = [];
+      c.push(X, Y - 250, 0, X, Y + 1300, 0); for (let i = 0; i < 32; i++) { const a0 = i / 32 * 6.2832, a1 = (i + 1) / 32 * 6.2832; c.push(X + R * Math.cos(a0), Y, R * Math.sin(a0), X + R * Math.cos(a1), Y, R * Math.sin(a1)); } c.push(X - 120, Y, 0, X + 120, Y, 0, X, Y, -120, X, Y, 120);
+      v.linesTop(new Float32Array(c), [0.3, 0.85, 1], 1);
+      v.linesTop(new Float32Array([GX, GY, -700, GX, GY, 700, GX - 350, GY, 0, GX + 900, GY, 0, GX, GY - 120, 0, GX, GY + 120, 0]), [1, 0.4, 0.9], 1);
+    }
     if (S.hover && S.hover.hole) { const h = S.hover.hole, n = h.n, a = [h.p[0], h.p[1], h.p[2], h.p[0] + n[0] * 400, h.p[1] + n[1] * 400, h.p[2] + n[2] * 400]; v.lines(new Float32Array(a), [1, 0.62, 0.17], 1); }
   }
 
@@ -161,6 +204,10 @@
   function modelClick(e) {
     const r = view.ov.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
     if (S.pending === "hole") { const h = pickFace(px, py); if (!h) { UI.status("Aucune face sous le curseur."); return; } S.pending = null; S.hover = null; addHole(h.p, h.n); UI.status("Perçage créé : réglez le diamètre et la profondeur dans le panneau Propriétés."); return; }
+    if (S.pending && S.pending.startsWith("wheel-")) { const w = view.rayPlane(view.ray(px, py), [0, 0, 0], [0, 0, 1]); if (!w) { UI.status("Passez en vue de côté pour poser la roue."); return; } const k = S.pending.slice(6); S.pending = null; addWheel(k, w[0], w[1]); UI.status(WK[k][0] + " posé : réglez position et rayon dans Propriétés. Cliquez à nouveau l'outil pour en poser un autre."); return; }
+    if (S.pending === "pivot-turret" || S.pending === "pivot-gun") { const w = view.rayPlane(view.ray(px, py), [0, 0, 0], [0, 0, 1]); if (!w) { UI.status("Passez en vue de côté pour placer le point."); return; } const r2 = v => Math.round(v) / 1000, tp = S.doc.props.tp;
+      if (S.pending === "pivot-turret") { tp[0] = r2(w[0]); tp[1] = r2(w[1]); } else S.doc.props.gp = [r2(w[0]) - tp[0], r2(w[1]) - tp[1]].map(v => Math.round(v * 1000) / 1000);
+      S.pending = null; commit("Axe"); UI.status("Axe placé. Réglez l'aperçu de rotation dans les propriétés du char pour vérifier."); return; }
     if (S.pending === "fillet" || S.pending === "chamfer") { const E = pickEdge(px, py); if (!E) { UI.status("Pas d'arête sous le curseur : visez le bord d'une face."); return; } const kind = S.pending; if (!e.shiftKey || !S.edgeFeat) { S.pending = null; S.hover = null; } addEdgeFeature(kind, E, e.shiftKey); if (e.shiftKey) S.pending = kind; return; }
     if (S.pending === "sketchface") { const h = pickFace(px, py); if (!h) { UI.status("Aucune face sous le curseur."); return; } S.pending = null; startSketch(CAD.frameOnFace(h.p, h.n)); return; }
     const ray = view.ray(px, py); let best = null;
@@ -253,15 +300,77 @@
     if (er) { UI.toast(er); } else UI.status(f.name + " créé (" + list.length + " arête" + (list.length > 1 ? "s" : "") + ") : réglez " + (kind === "fillet" ? "le rayon" : "la distance") + " dans le panneau Propriétés. Maj+clic sur une autre arête pour l'ajouter.");
   }
   function addHole(pos, n) { const p = part(); const f = { id: CAD.uid("f_"), type: "hole", name: "Perçage " + (p.features.filter(x => x.type === "hole").length + 1), suppressed: false, p: { o: pos.map(v => Math.round(v * 10) / 10), n: n.map(v => Math.round(v * 1e4) / 1e4), dia: 80, depth: 100, through: false, op: "cut" } }; p.features.push(f); S.sel = { kind: "feature", id: f.id }; commit(f.name); const er = p.evaluate().errors[f.id]; if (er) UI.toast(er); }
+  /* Perçage selon la forme d'une esquisse (ex. trou carré, oblong, étoile) : part de l'esquisse sélectionnée ou de la dernière esquisse fermée. */
+  function addSketchHole() {
+    const p = part(), cur = S.sel.kind === "sketch" ? p.sketch(S.sel.id) : null, sk = cur && cur.loops().length ? cur : [...p.sketches].reverse().find(s => s.loops().length);
+    if (!sk) { UI.toast("Dessinez d'abord la forme du trou : Esquisse ▾ → « Sur une face », puis un contour fermé."); return; }
+    if (!p.evaluate().polys.length) { UI.toast("Il faut d'abord un solide à percer."); return; }
+    const f = { id: CAD.uid("f_"), type: "hole", name: "Perçage " + (p.features.filter(x => x.type === "hole").length + 1), suppressed: false, p: { op: "cut", sketchId: sk.id, depth: 100, through: false, dir: 1, dia: 80, o: [0, 0, 0], n: [0, 1, 0] } };
+    p.features.push(f); S.sel = { kind: "feature", id: f.id }; commit(f.name); const er = p.evaluate().errors[f.id]; UI.status(er ? "⚠ " + er : "Perçage selon « " + sk.name + " » : réglez la profondeur (ou Traversant) dans le panneau Propriétés.");
+  }
   function updateFeature(id, key, val) { const p = part(), f = p.feature(id); if (!f) return; if (key === "name") f.name = String(val).slice(0, 40); else if (key === "suppressed") f.suppressed = !!val; else if (key.startsWith("o.")) f.p.o[+key.slice(2)] = +val; else if (key.startsWith("t.")) { f.p.t = f.p.t || {}; const x = String(val).trim().replace(",", "."); if (x === "" || !isFinite(+x)) delete f.p.t[key.slice(2)]; else f.p.t[key.slice(2)] = Math.max(0, +x); } else f.p[key] = val; commit("Fonction"); }
   function deleteFeature(id) { const p = part(); p.features = p.features.filter(f => f.id !== id); S.sel = { kind: "part", id: p.id }; commit("Suppression"); }
   function moveFeature(id, dir) { const p = part(), i = p.features.findIndex(f => f.id === id), j = i + dir; if (i < 0 || j < 0 || j >= p.features.length) return; [p.features[i], p.features[j]] = [p.features[j], p.features[i]]; commit("Ordre"); }
-  function select(kind, id) { S.sel = { kind, id }; if (kind === "part") S.partId = id; else if (kind !== "doc") { const p = S.doc.parts.find(q => q.sketch(id) || q.feature(id)); if (p) S.partId = p.id; } if (S.mode === "sketch" && kind !== "sketch") finishSketch(); refresh(); }
+
+  /* ───────────── Modules internes ───────────── */
+  const mod = id => S.doc.mods.find(m => m.id === id);
+  function hullCenter() { let b = null; for (const p of S.doc.parts) { if (p.grp !== "hull" || p.isCavity) continue; const ev = p.evaluate(); if (!ev.polys.length) continue; const q = GEO.bounds(ev.polys); b = b ? [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.min(b[2], q[2]), Math.max(b[3], q[3]), Math.max(b[4], q[4]), Math.max(b[5], q[5])] : q; } b = b || docBounds(); return b ? [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2] : [0, 1000, 0]; }
+  function addModule(pre) {
+    if (!CAD.MODULES[pre]) return; if (S.doc.mods.length >= 40) { UI.toast("40 modules au maximum."); return; }
+    const cur = S.doc.parts.find(p => p.id === S.partId), g = cur && cur.grp !== "hull" ? "turret" : "hull", c = hullCenter(), m = { id: "m" + Math.random().toString(36).slice(2, 7), pre, name: CAD.MODULES[pre].n, g, c: c.map(Math.round), h: [300, 250, 250] };
+    if (pre === "crew") { const free = Object.keys(CAD.CREW_ROLES).find(r => !S.doc.mods.some(x => x.pre === "crew" && x.role === r)); if (!free) { UI.toast("Les 5 équipiers existent déjà."); return; } m.role = free; m.name = CAD.CREW_ROLES[free]; m.id = free; m.h = [300, 500, 250]; }
+    S.doc.mods.push(m); S.sel = { kind: "module", id: m.id }; commit("Module"); UI.status("Module « " + m.name + " » ajouté au centre de la caisse : réglez sa position et sa taille dans le panneau Propriétés.");
+  }
+  function placeDefaultMods() {
+    if (S.doc.mods.length && !confirm("Remplacer les " + S.doc.mods.length + " modules actuels par la disposition standard ?")) return;
+    const l = S.doc.defaultMods(); if (!l.length) { UI.toast("Construisez d'abord la caisse (pièce du groupe « Caisse »)."); return; }
+    S.doc.mods = l; S.sel = { kind: "doc", id: null }; commit("Modules standards"); UI.toast(l.length + " modules placés : ajustez-les à votre caisse.");
+  }
+  function deleteModule(id) { const m = mod(id); if (!m) return; if (CAD.MODS_REQUIRED.includes(m.id)) { UI.toast("« " + m.name + " » est indispensable au jeu : déplacez-le, mais il ne peut pas être supprimé."); return; } S.doc.mods = S.doc.mods.filter(x => x.id !== id); S.sel = { kind: "doc", id: null }; commit("Module supprimé"); }
+  function dupModule(id) { const m = mod(id); if (!m || S.doc.mods.length >= 40) return; if (m.pre === "crew") { UI.toast("Un équipier ne se duplique pas (un seul par rôle)."); return; } const c = JSON.parse(JSON.stringify(m)); c.id = "m" + Math.random().toString(36).slice(2, 7); c.name = m.name + " (copie)"; delete c._mesh; delete c._k; c.c[2] += 2 * m.h[2] + 20; S.doc.mods.push(c); S.sel = { kind: "module", id: c.id }; commit("Module dupliqué"); }
+  function setModProp(id, key, val) {
+    const m = mod(id); if (!m) return;
+    if (key === "name") m.name = String(val).slice(0, 40); else if (key === "pre") { if (m.pre === "crew" || val === "crew" || !CAD.MODULES[val]) return; if (CAD.MODS_REQUIRED.includes(m.id)) { UI.toast("Le type de « " + m.name + " » ne peut pas changer."); refresh(); return; } if (m.name === CAD.MODULES[m.pre].n) m.name = CAD.MODULES[val].n; m.pre = val; }
+    else if (key === "g") m.g = val === "hull" ? "hull" : "turret";
+    else if (key === "role") { if (S.doc.mods.some(x => x !== m && x.pre === "crew" && x.role === val)) { UI.toast("Ce poste est déjà occupé."); refresh(); return; } m.role = val; m.id = val; m.name = CAD.CREW_ROLES[val]; S.sel = { kind: "module", id: val }; }
+    else if (key.startsWith("c.")) m.c[+key.slice(2)] = +val; else if (key.startsWith("s.")) m.h[+key.slice(2)] = Math.max(5, +val / 2);
+    commit("Module");
+  }
+  function placePivot(which) { S.pending = "pivot-" + which; S.mode === "model" && view.view("side"); UI.status(which === "turret" ? "Cliquez le point de pivot de la tourelle (vue de côté : position X et hauteur)." : "Cliquez le tourillon du canon (point autour duquel il s'élève)."); need(); refresh(); }
+  function deducePivots() {
+    const grp = g => { let b = null; for (const p of S.doc.parts) { if (p.grp !== g || p.isCavity || p.hidden) continue; const ev = p.evaluate(); if (!ev.polys.length) continue; const q = GEO.bounds(ev.polys); b = b ? [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.min(b[2], q[2]), Math.max(b[3], q[3]), Math.max(b[4], q[4]), Math.max(b[5], q[5])] : q; } return b; };
+    const t = grp("turret"), g = grp("gun"), r = v => Math.round(v) / 1000; if (!t) { UI.toast("Aucune pièce du groupe « Tourelle »."); return; }
+    const tp = [r((t[0] + t[3]) / 2), r(t[1])]; S.doc.props.tp = tp; if (g) S.doc.props.gp = [Math.round((r(g[0]) - tp[0] + 0.3) * 1000) / 1000, Math.round((r((g[1] + g[4]) / 2) - tp[1]) * 1000) / 1000];
+    commit("Axes"); UI.toast("Axe de tourelle au centre du bas de la tourelle" + (g ? ", tourillon du canon près de l'arrière du canon" : "") + " : ajustez si besoin.");
+  }
+
+  /* ───────────── Train de roulement ───────────── */
+  const WK = { road: ["Galet de roulement", 0.075], sprocket: ["Barbotin", 0.047], idler: ["Tendeur (roue folle)", 0.068], roller: ["Rouleau porteur", 0.026] };
+  const wheel = id => S.doc.run && S.doc.run.wheels.find(w => w.id === id);
+  function ensureRun() { if (!S.doc.run) S.doc.run = S.doc.defaultRun(6), S.doc.run.wheels = []; return S.doc.run; }
+  function standardRun(n) {
+    if (S.doc.run && S.doc.run.wheels.length && !confirm("Remplacer le train de roulement actuel par un train standard ?")) return;
+    S.doc.run = S.doc.defaultRun(n || 6); S.sel = { kind: "doc", id: null }; commit("Train de roulement"); UI.toast("Train standard posé : cliquez une roue dans l'arbre pour régler sa position et son rayon, ou posez les vôtres avec « Roues ».");
+  }
+  function placeWheel(kind) { S.pending = "wheel-" + kind; S.mode === "model" && view.view("side"); UI.status("Cliquez dans la vue de côté pour poser : " + WK[kind][0] + "."); need(); refresh(); }
+  function addWheel(kind, x, y) {
+    const R = ensureRun(), L = (docBounds() || [-3000, 0, 0, 3000, 0, 0]); const r = Math.round((L[3] - L[0]) * WK[kind][1]) || 300;
+    const w = { id: "w" + Math.random().toString(36).slice(2, 7), kind, x: Math.round(x), y: Math.round(y), r }; R.wheels.push(w); S.sel = { kind: "wheel", id: w.id }; commit("Roue");
+    if (R.z === undefined || !R.w) { R.on = true; }
+  }
+  function setWheel(id, key, val) { const w = wheel(id); if (!w) return; if (key === "kind") { if (WK[val]) w.kind = val; } else w[key] = Math.max(key === "r" ? 20 : -1e5, +val); commit("Roue"); }
+  function delWheel(id) { const R = S.doc.run; if (!R) return; R.wheels = R.wheels.filter(w => w.id !== id); S.sel = { kind: "doc", id: null }; commit("Roue supprimée"); }
+  function dupWheel(id) { const w = wheel(id); if (!w) return; const c = Object.assign({}, w, { id: "w" + Math.random().toString(36).slice(2, 7), x: w.x + w.r * 2 + 20 }); S.doc.run.wheels.push(c); S.sel = { kind: "wheel", id: c.id }; commit("Roue dupliquée"); }
+  function setRun(key, val) { const R = ensureRun(); if (key === "on") R.on = !!val; else R[key] = Math.max(key === "t" ? 10 : key === "w" ? 50 : 0, +val); commit("Chenille"); }
+  function genWheels(n, x1, x2, y, r) { const R = ensureRun(); n = Math.max(1, Math.min(14, Math.round(n))); for (let i = 0; i < n; i++) R.wheels.push({ id: "w" + Math.random().toString(36).slice(2, 7), kind: "road", x: Math.round(n === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (n - 1)), y: Math.round(y), r: Math.round(r) }); commit("Galets"); }
+  function clearRun() { if (S.doc.run && confirm("Supprimer tout le train de roulement et les chenilles ?")) { S.doc.run = null; S.sel = { kind: "doc", id: null }; commit("Train supprimé"); } }
+  function select(kind, id) { S.sel = { kind, id }; if (kind === "part") S.partId = id; else if (kind !== "doc" && kind !== "module" && kind !== "wheel" && kind !== "track") { const p = S.doc.parts.find(q => q.sketch(id) || q.feature(id)); if (p) S.partId = p.id; } if (S.mode === "sketch" && kind !== "sketch") finishSketch(); refresh(); }
 
   /* ───────────── Pièces et documents ───────────── */
   function addPart(name) { const p = new CAD.Part(null, name || "Pièce " + (S.doc.parts.length + 1)); S.doc.parts.push(p); S.partId = p.id; S.sel = { kind: "part", id: p.id }; commit("Pièce"); }
   function deletePart(id) { if (S.doc.parts.length < 2) { UI.toast("Il faut garder au moins une pièce."); return; } S.doc.parts = S.doc.parts.filter(p => p.id !== id); S.partId = S.doc.parts[0].id; S.sel = { kind: "part", id: S.partId }; if (S.mode === "sketch") { S.mode = "model"; S.sketchId = null; } commit("Pièce supprimée"); }
   function setProp(scope, id, key, val) {
+    if (scope === "doc" && key === "showPivots") { S.showPivots = !!val; need(); return; }
     if (scope === "doc") { if (key === "name") S.doc.name = String(val).slice(0, 60); else if (key.startsWith("tp") || key.startsWith("gp")) S.doc.props[key.slice(0, 2)][+key[2]] = +val; else S.doc.props[key] = val; }
     else if (scope === "part") { const p = S.doc.part(id); if (!p) return; if (key === "color" && val === "") p.color = ""; else p[key] = (key === "simRes") ? Math.max(0.5, +val || 4) : val; p.dirty(); if (key === "mirror") p._mmesh = null; }
     else if (scope === "sketch") { const sk = part().sketch(id); if (!sk) return; if (key === "name") sk.name = String(val).slice(0, 40); else if (key === "offset") sk.plane.offset = +val || 0; }
@@ -285,6 +394,15 @@
     let all; try { all = JSON.parse(localStorage.getItem("customTankDesigns")) || {}; } catch (e) { all = {}; } if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
     d.updated = Date.now(); all[d.id] = d; try { localStorage.setItem("customTankDesigns", JSON.stringify(all)); } catch (e) { UI.toast("Stockage plein : supprimez d'anciens chars."); return null; }
     CAD.Store.save(S.doc); S.saved = true; refresh(); return d.id;
+  }
+  /* Publie le char sur le serveur : tous les joueurs le reçoivent (catalogue commun). Renvoie une promesse { ok, msg }. */
+  function publish(keys, adminKey, remove) {
+    const d = S.doc.exportDesign(); if (!remove && !d.parts.length) return Promise.resolve({ ok: false, msg: "Rien à publier : construisez d'abord un solide." });
+    if (!/^https?:$/.test(location.protocol)) return Promise.resolve({ ok: false, msg: "Ouvrez l'éditeur depuis votre serveur de jeu (pas depuis un fichier) pour publier." });
+    const body = remove ? { id: d.id } : { design: d, active: keys };
+    return fetch("/api/designs", { method: remove ? "DELETE" : "PUT", headers: { "Content-Type": "application/json", "x-admin-key": adminKey }, body: JSON.stringify(body) })
+      .then(r => r.json().catch(() => ({})).then(j => r.ok ? { ok: true, msg: remove ? "Char retiré du catalogue." : "Publié : tous les joueurs recevront ce char (" + j.count + " char(s) au catalogue)." } : { ok: false, msg: (r.status === 503 ? "Le serveur n'a pas de ADMIN_KEY. " : "") + (j.error || "Erreur " + r.status) }))
+      .catch(() => ({ ok: false, msg: "Serveur injoignable." }));
   }
   function applyTo(key) { const id = sendToGame(); if (!id) return false; let m; try { m = JSON.parse(localStorage.getItem("customTankActive")) || {}; } catch (e) { m = {}; } if (key) m[key] = id; else return true; localStorage.setItem("customTankActive", JSON.stringify(m)); return true; }
 
@@ -337,13 +455,13 @@
   /* ───────────── API publique ───────────── */
   const app = {
     S, init, view: () => view, part, sketch, refresh, commit,
-    undo, redo, save, newDoc, openDoc, importFile, exportProject, exportDesignFile, sendToGame, applyTo,
+    undo, redo, save, newDoc, openDoc, importFile, exportProject, exportDesignFile, sendToGame, applyTo, publish,
     startSketch, editSketch, finishSketch, setTool, addConstraint, setConsValue, deleteCons, setPointCoord, setLineLength, setLineAngle, setRadius, deleteSkSel, deleteSketch,
-    addFeature, updateFeature, deleteFeature, moveFeature, select, addPart, deletePart, setProp,
+    standardRun, placeWheel, addWheel, setWheel, delWheel, dupWheel, setRun, genWheels, clearRun, setSection, placePivot, deducePivots, addFeature, addSketchHole, addModule, placeDefaultMods, deleteModule, dupModule, setModProp, updateFeature, deleteFeature, moveFeature, select, addPart, deletePart, setProp,
     pickFace: () => { S.pending = "sketchface"; UI.status("Cliquez sur une face du solide pour y dessiner."); refresh(); },
     setSnap: v => { S.snap = +v; need(); }, setSides: v => { S.polySides = Math.max(3, Math.min(64, +v || 6)); need(); },
     view3d: n => { view.view(n); need(); }, frameAll: () => { view.frame(docBounds()); need(); }, toggle: (scope, id, key) => { if (scope === "part") { const p = S.doc.part(id); p[key] = !p[key]; p.dirty(); } else if (scope === "sketch") { const s = part().sketch(id); s[key] = !s[key]; } commit("Visibilité"); },
-    docBounds, need
+    docBounds, need, secRange, secNormal
   };
   G.CADApp = app;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

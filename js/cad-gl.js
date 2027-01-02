@@ -6,9 +6,9 @@
 (function (G) {
   "use strict";
   const VS = "attribute vec3 aP;attribute vec3 aN;uniform mat4 uVP;varying vec3 vN;varying vec3 vW;void main(){vN=aN;vW=aP;gl_Position=uVP*vec4(aP,1.);}";
-  const FS = "precision mediump float;varying vec3 vN;varying vec3 vW;uniform vec3 uC;uniform float uA;void main(){vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;float d=max(dot(n,normalize(vec3(.45,.8,.5))),0.)*.62+max(dot(n,normalize(vec3(-.6,.2,-.4))),0.)*.22;float a=.34+.28*(n.y*.5+.5);gl_FragColor=vec4(uC*(a+d),uA);}";
-  const LVS = "attribute vec3 aP;uniform mat4 uVP;void main(){gl_Position=uVP*vec4(aP,1.);gl_Position.z-=.0004*gl_Position.w;}";
-  const LFS = "precision mediump float;uniform vec4 uC;void main(){gl_FragColor=uC;}";
+  const FS = "precision mediump float;varying vec3 vN;varying vec3 vW;uniform vec3 uC;uniform float uA;uniform vec4 uK;uniform float uKo;void main(){if(uKo>.5&&dot(vW,uK.xyz)>uK.w)discard;if(uKo>.5&&!gl_FrontFacing&&uA>.99){gl_FragColor=vec4(.95,.62,.2,1.);return;}vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;float d=max(dot(n,normalize(vec3(.45,.8,.5))),0.)*.62+max(dot(n,normalize(vec3(-.6,.2,-.4))),0.)*.22;float a=.34+.28*(n.y*.5+.5);gl_FragColor=vec4(uC*(a+d),uA);}";
+  const LVS = "attribute vec3 aP;uniform mat4 uVP;varying vec3 vW;void main(){vW=aP;gl_Position=uVP*vec4(aP,1.);gl_Position.z-=.0004*gl_Position.w;}";
+  const LFS = "precision mediump float;varying vec3 vW;uniform vec4 uC;uniform vec4 uK;uniform float uKo;void main(){if(uKo>.5&&dot(vW,uK.xyz)>uK.w)discard;gl_FragColor=uC;}";
   const hex = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ""); const v = m ? parseInt(m[1], 16) : 0x888888; return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
 
   class CADView {
@@ -18,7 +18,7 @@
       if (!gl) throw new Error("WebGL indisponible");
       const mk = (vs, fs) => { const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }; const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; };
       this.ps = mk(VS, FS); this.pl = mk(LVS, LFS); const U = (p, n) => gl.getUniformLocation(p, n);
-      this.u = { vp: U(this.ps, "uVP"), c: U(this.ps, "uC"), a: U(this.ps, "uA"), lvp: U(this.pl, "uVP"), lc: U(this.pl, "uC") };
+      this.u = { vp: U(this.ps, "uVP"), c: U(this.ps, "uC"), a: U(this.ps, "uA"), lvp: U(this.pl, "uVP"), lc: U(this.pl, "uC"), k: U(this.ps, "uK"), ko: U(this.ps, "uKo"), lk: U(this.pl, "uK"), lko: U(this.pl, "uKo") }; this.cut = null; this.clipLines = false;
       this.cam = { yaw: 0.75, pitch: 0.45, dist: 14000, t: [3000, 900, 0], fov: 0.62 }; this.VP = new Float32Array(16); this.B = null; this.dyn = gl.createBuffer(); this.grid = null; this.buildGrid(); this.plane = null; this.update();
     }
     buildGrid() {
@@ -56,18 +56,19 @@
       it.bl = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, it.bl); gl.bufferData(gl.ARRAY_BUFFER, mesh.lines, gl.STATIC_DRAW); this.items.set(id, it);
     }
     prune(ids) { const gl = this.gl; for (const [k, it] of this.items) if (!ids.has(k)) { gl.deleteBuffer(it.bp); gl.deleteBuffer(it.bn); gl.deleteBuffer(it.bl); this.items.delete(k); } }
+    linesTop(arr, color, alpha) { const gl = this.gl; gl.disable(gl.DEPTH_TEST); this.lines(arr, color, alpha); gl.enable(gl.DEPTH_TEST); }
     lines(arr, color, alpha) { const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.dyn); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW); this.drawBuf(this.dyn, arr.length / 3, color, alpha === undefined ? 1 : alpha, gl.LINES); }
-    drawBuf(buf, n, c, a, mode) { const gl = this.gl; if (!n) return; gl.useProgram(this.pl); gl.uniformMatrix4fv(this.u.lvp, false, this.VP); gl.uniform4f(this.u.lc, c[0], c[1], c[2], a); gl.bindBuffer(gl.ARRAY_BUFFER, buf.b || buf); const loc = gl.getAttribLocation(this.pl, "aP"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(mode, 0, n); }
+    drawBuf(buf, n, c, a, mode) { const gl = this.gl; if (!n) return; gl.useProgram(this.pl); gl.uniformMatrix4fv(this.u.lvp, false, this.VP); gl.uniform4f(this.u.lc, c[0], c[1], c[2], a); { const K = this.cut; gl.uniform1f(this.u.lko, K && this.clipLines ? 1 : 0); if (K) gl.uniform4f(this.u.lk, K[0], K[1], K[2], K[3]); } gl.bindBuffer(gl.ARRAY_BUFFER, buf.b || buf); const loc = gl.getAttribLocation(this.pl, "aP"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(mode, 0, n); }
     draw(extra) {
       const gl = this.gl; gl.viewport(0, 0, this.glc.width, this.glc.height); gl.clearColor(0.078, 0.095, 0.125, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false); this.drawBuf(this.gridMinor, this.gridMinor.n, [0.2, 0.25, 0.32], 0.7, gl.LINES); this.drawBuf(this.gridMajor, this.gridMajor.n, [0.3, 0.38, 0.48], 0.9, gl.LINES); gl.depthMask(true);
       for (const a of this.axes) this.drawBuf(a.b, a.b.n, a.c, 0.9, gl.LINES);
-      gl.useProgram(this.ps); gl.uniformMatrix4fv(this.u.vp, false, this.VP); const pa = gl.getAttribLocation(this.ps, "aP"), na = gl.getAttribLocation(this.ps, "aN");
+      gl.useProgram(this.ps); gl.uniformMatrix4fv(this.u.vp, false, this.VP); gl.uniform1f(this.u.ko, this.cut ? 1 : 0); if (this.cut) gl.uniform4f(this.u.k, this.cut[0], this.cut[1], this.cut[2], this.cut[3]); const pa = gl.getAttribLocation(this.ps, "aP"), na = gl.getAttribLocation(this.ps, "aN");
       const opaque = [], glass = []; for (const it of this.items.values()) if (it.visible) (it.alpha < 0.99 ? glass : opaque).push(it);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
       const solid = it => { gl.useProgram(this.ps); gl.uniform3f(this.u.c, it.color[0], it.color[1], it.color[2]); gl.uniform1f(this.u.a, it.alpha); gl.bindBuffer(gl.ARRAY_BUFFER, it.bp); gl.enableVertexAttribArray(pa); gl.vertexAttribPointer(pa, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, it.bn); gl.enableVertexAttribArray(na); gl.vertexAttribPointer(na, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, it.n); };
       for (const it of opaque) solid(it); gl.disable(gl.POLYGON_OFFSET_FILL);
-      for (const it of opaque.concat(glass)) { if (it.nl) this.drawBuf({ b: it.bl }, it.nl, it.edge, it.alpha < 0.99 ? 0.5 : 1, gl.LINES); }
+      this.clipLines = true; for (const it of opaque.concat(glass)) { if (it.nl) this.drawBuf({ b: it.bl }, it.nl, it.edge, it.alpha < 0.99 ? 0.5 : 1, gl.LINES); } this.clipLines = false;
       gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); for (const it of glass) solid(it); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
       if (extra) extra(this); gl.disable(gl.BLEND);
     }

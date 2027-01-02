@@ -23,7 +23,10 @@
   TD.uid = () => "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   /* Les designs peuvent venir d'un fichier importé : on ne garde que des identifiants
      sûrs et une structure attendue avant toute lecture/rendu. */
-  TD.all = () => {
+  /* Chars PUBLIÉS par le serveur (visibles par tous les joueurs) : copiés par js/catalog.js dans « pubDesigns ».
+     Ils ne sont jamais réécrits dans les données locales du joueur (voir localAll / localActive). */
+  TD.pub = () => { const o = rd("pubDesigns", null); return o && typeof o === "object" && o.designs && typeof o.designs === "object" ? o : { t: 0, designs: {}, active: {} }; };
+  const localAll = () => {
     const raw = rd(LS_D, {}), out = {};
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     for (const k of Object.keys(raw).slice(0, 200)) {
@@ -34,20 +37,31 @@
     }
     return out;
   };
-  TD.get = id => (SAFE_ID.test(String(id || "")) ? TD.all()[id] : null);
-  TD.save = d => { const a = TD.all(); d.id = SAFE_ID.test(String(d.id || "")) ? d.id : TD.uid(); d.updated = Date.now(); a[d.id] = d; localStorage.setItem(LS_D, JSON.stringify(a)); return d.id; };
-  TD.remove = id => {
-    const a = TD.all(); delete a[id]; localStorage.setItem(LS_D, JSON.stringify(a));
-    const m = TD.activeMap(); for (const k of Object.keys(m)) if (m[k] === id) delete m[k]; localStorage.setItem(LS_A, JSON.stringify(m));
+  TD.all = () => {
+    const out = localAll(), P = TD.pub().designs;
+    for (const k of Object.keys(P).slice(0, 200)) { const d = P[k]; if (!SAFE_ID.test(k) || out[k] || !d || typeof d !== "object" || !Array.isArray(d.parts)) continue; d.published = true; if (typeof d.name !== "string") d.name = "Char"; out[k] = d; }
+    return out;
   };
-  TD.activeMap = () => {
+  TD.get = id => (SAFE_ID.test(String(id || "")) ? TD.all()[id] : null);
+  TD.save = d => { const a = localAll(); d.id = SAFE_ID.test(String(d.id || "")) ? d.id : TD.uid(); d.updated = Date.now(); a[d.id] = d; localStorage.setItem(LS_D, JSON.stringify(a)); return d.id; };
+  TD.remove = id => {
+    const a = localAll(); delete a[id]; localStorage.setItem(LS_D, JSON.stringify(a));
+    const m = localActive(); for (const k of Object.keys(m)) if (m[k] === id) delete m[k]; localStorage.setItem(LS_A, JSON.stringify(m));
+  };
+  const localActive = () => {
     const raw = rd(LS_A, {}), out = {};
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     for (const k of Object.keys(raw).slice(0, 60)) if (SAFE_ID.test(String(raw[k] || ""))) out[k.slice(0, 60)] = raw[k];
     return out;
   };
-  TD.activeFor = key => { const id = TD.activeMap()[key]; return id ? TD.get(id) : null; };
-  TD.setActive = (key, id) => { const m = TD.activeMap(); if (id) m[key] = id; else delete m[key]; localStorage.setItem(LS_A, JSON.stringify(m)); };
+  /* Carte « véhicule → char » : ce que le serveur impose à tous, puis le choix personnel du joueur par-dessus. */
+  TD.activeMap = () => {
+    const out = {}, A = TD.pub().active || {};
+    for (const k of Object.keys(A).slice(0, 60)) if (SAFE_ID.test(String(A[k] || ""))) out[k.slice(0, 60)] = A[k];
+    return Object.assign(out, localActive());
+  };
+  TD.activeFor = key => { const L = localActive()[key], d = L ? TD.get(L) : null; if (d) return d; const id = (TD.pub().active || {})[key]; return id && SAFE_ID.test(String(id)) ? TD.get(id) : null; };
+  TD.setActive = (key, id) => { const m = localActive(); if (id) m[key] = id; else delete m[key]; localStorage.setItem(LS_A, JSON.stringify(m)); };
 
   /* ───────────── Peinture / camouflage ───────────── */
   TD.CAMOS = { none: "Unie", woodland: "Taches (forêt)", stripes: "Bandes ondulées", spots: "Léopard", streaks: "Traînées (hiver)" };
